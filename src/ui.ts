@@ -152,11 +152,6 @@ function shell(): string {
           <div class="trio" id="project-range"></div>
         </section>
 
-        <section class="card" id="purchase">
-          <h2>Cement and water to buy</h2>
-          <div class="purchase" id="purchase-rows"></div>
-        </section>
-
         <section class="card" id="scenarios">
           <h2>Density scenarios</h2>
           <p class="note">Under 15 lb/gal is out of spec.</p>
@@ -352,7 +347,6 @@ function paint(result: Result): void {
     text('total-ft', '')
     byId('pile-range').replaceChildren()
     byId('project-range').replaceChildren()
-    byId('purchase-rows').replaceChildren()
     byId('material-required').replaceChildren()
     byId('material-buy').replaceChildren()
     byId('scenario-body').replaceChildren()
@@ -375,7 +369,6 @@ function paint(result: Result): void {
     `Project (${formatFlex(result.inputs.pileCount)} piles · ${formatFlex(result.totalFt)} ft)`,
   )
   fillTrio('project-range', result.project, 1, 'gal')
-  fillPurchase(result)
   fillMaterials(result)
   fillScenarios(result)
   fillGeometry(result)
@@ -401,28 +394,6 @@ function fillTrio(id: string, range: { low: number; standard: number; high: numb
     caption.textContent = `${label} ${unit}`
     cell.append(strong, caption)
     host.append(cell)
-  }
-}
-
-function fillPurchase(result: OkResult): void {
-  const host = byId('purchase-rows')
-  host.replaceChildren()
-  const rows: Array<[string, string]> = [
-    ['Project bags', formatNumber(result.bagsCeil, 0)],
-    ['Purchase reserve – simple ground', `${formatFlex(result.inputs.reservePercent)}%`],
-    ['Bags to buy', formatNumber(result.bagsToBuy, 0)],
-    [`Pallets (${formatFlex(result.inputs.bagsPerPallet)} bags/pallet)`, formatNumber(result.palletsToBuy, 0)],
-    ['Water to buy', `${formatFlex(result.waterToBuyGal)} gal`],
-  ]
-  for (const [label, value] of rows) {
-    const row = document.createElement('div')
-    row.className = 'purchase-row'
-    const span = document.createElement('span')
-    span.textContent = label
-    const strong = document.createElement('strong')
-    strong.textContent = value
-    row.append(span, strong)
-    host.append(row)
   }
 }
 

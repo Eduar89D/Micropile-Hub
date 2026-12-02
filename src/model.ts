@@ -324,11 +324,9 @@ export function buildMaterials(
   const barsToBuy = orderQty(barsRequired, reserve)
   const barFeetToBuy = barsToBuy * input.barLengthFt
   const waterRequired = cement.bagsRequired * input.waterGalPerBag
-  const cementToBuy = orderQty(cement.bagsRequired, reserve)
-  const palletsToOrder = input.bagsPerPallet > 0 ? ceilStable(cementToBuy / input.bagsPerPallet) : 0
   const lines: MaterialLine[] = [
-    { id: 'cement', label: 'Cement bags', required: cement.bagsRequired, toBuy: cementToBuy },
-    { id: 'water', label: 'Water', required: waterRequired, toBuy: orderQty(waterRequired, reserve) },
+    { id: 'cement', label: 'Cement bags', required: cement.bagsRequired, toBuy: cement.bagsToBuy },
+    { id: 'water', label: 'Water', required: waterRequired, toBuy: cement.waterToBuyGal },
     { id: 'bars', label: 'Bars', required: barsRequired, toBuy: barsToBuy },
     { id: 'couplers', label: 'Couplers', required: couplersRequired, toBuy: orderQty(couplersRequired, reserve) },
     { id: 'heads', label: HEAD_LABEL, required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
@@ -343,8 +341,8 @@ export function buildMaterials(
     {
       id: 'pallets',
       label: `Pallets (${formatFlex(input.bagsPerPallet)} bags/pallet)`,
-      required: palletsToOrder,
-      toBuy: palletsToOrder,
+      required: cement.palletsToBuy,
+      toBuy: cement.palletsToBuy,
     },
   ]
   return {

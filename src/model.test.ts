@@ -216,8 +216,8 @@ describe('materials', () => {
       required: 90,
       toBuy: 93,
     })
-    expect(material(result, 'cement')).toMatchObject({ required: 106, toBuy: 110 })
-    expect(material(result, 'water')).toMatchObject({ required: 742, toBuy: 765 })
+    expect(material(result, 'cement')).toMatchObject({ required: 106, toBuy: 109 })
+    expect(material(result, 'water')).toMatchObject({ required: 742, toBuy: 763 })
     expect(material(result, 'pallets').toBuy).toBe(4)
     expect(result.materials.barFeetRequired).toBe(900)
     expect(result.bagsCeil).toBe(106)
