@@ -209,14 +209,16 @@ describe('materials', () => {
     expect(material(result, 'couplers').required).toBe(60)
     expect(material(result, 'couplers').toBuy).toBe(62)
     expect(material(result, 'heads')).toMatchObject({ label: 'Head 2.5 in', required: 30, toBuy: 31 })
-    expect(material(result, 'plates')).toMatchObject({ required: 30, toBuy: 31 })
+    expect(material(result, 'plates')).toMatchObject({ label: 'Square plates', required: 30, toBuy: 31 })
     expect(material(result, 'nuts')).toMatchObject({ required: 30, toBuy: 31 })
     expect(material(result, 'casing')).toMatchObject({
-      label: 'Casing (fat pipe) 3 in x 3 ft',
+      label: 'Casing pipes (3 in x 3 ft)',
       required: 90,
       toBuy: 93,
     })
-    expect(material(result, 'cement')).toMatchObject({ required: 106, toBuy: 109 })
+    expect(material(result, 'cement')).toMatchObject({ required: 106, toBuy: 110 })
+    expect(material(result, 'water')).toMatchObject({ required: 742, toBuy: 765 })
+    expect(material(result, 'pallets').toBuy).toBe(4)
     expect(result.materials.barFeetRequired).toBe(900)
     expect(result.bagsCeil).toBe(106)
     expect(result.bagsToBuy).toBe(109)
@@ -237,7 +239,7 @@ describe('materials', () => {
 
 describe('footer', () => {
   it('uses the required credit line', () => {
-    expect(FOOTER).toBe('v2.0 — developed by ED')
+    expect(FOOTER).toBe('v2.1 — developed by ED')
   })
 })
 

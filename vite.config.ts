@@ -9,7 +9,7 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['favicon.svg', 'icons/*.png', 'logo.svg', 'logo.png', 'splash.png'],
       manifest: {
-        name: 'MicroPile Hub 2.0',
+        name: 'MicroPile Hub 2.1',
         short_name: 'MicroPile Hub',
         description:
           'BASEco grout consumption calculator for micropiles. Field crew, office, and engineer. St. George, Utah.',
@@ -51,7 +51,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: 'index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
-        cacheId: 'micropile-hub-v20',
+        cacheId: 'micropile-hub-v21',
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

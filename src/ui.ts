@@ -70,7 +70,7 @@ function shell(): string {
     <div id="app-main">
       <header class="top">
         ${wordmarkSvg()}
-        <p class="product">MicroPile Hub 2.0</p>
+        <p class="product">MicroPile Hub 2.1</p>
         <h1>Grout and materials</h1>
         <p class="where">St. George, Utah</p>
       </header>
@@ -103,9 +103,13 @@ function shell(): string {
           <p class="total-ft" id="total-ft"></p>
         </section>
 
-        <section class="card" id="materials">
-          <h2>Materials to buy</h2>
-          <div id="material-list"></div>
+        <section class="card" id="materials-required">
+          <h2>Materials required</h2>
+          <div id="material-required"></div>
+        </section>
+        <section class="card" id="materials-buy">
+          <h2 id="materials-buy-title">Materials to buy (3% safety factor)</h2>
+          <div id="material-buy"></div>
         </section>
 
         <details class="card" id="settings">
@@ -199,7 +203,7 @@ function shell(): string {
             <li>High water table</li>
             <li>Loose fill</li>
           </ul>
-          <button type="button" class="btn" id="special-open" disabled>Not available in 2.0</button>
+          <button type="button" class="btn" id="special-open" disabled>Not available in 2.1</button>
         </section>
         </details>
 
@@ -349,7 +353,8 @@ function paint(result: Result): void {
     byId('pile-range').replaceChildren()
     byId('project-range').replaceChildren()
     byId('purchase-rows').replaceChildren()
-    byId('material-list').replaceChildren()
+    byId('material-required').replaceChildren()
+    byId('material-buy').replaceChildren()
     byId('scenario-body').replaceChildren()
     text('geom-annular', '—')
     text('geom-inner', '—')
@@ -432,27 +437,31 @@ function qtyText(id: string, value: number): string {
   return formatFlex(value)
 }
 
+function materialRow(line: { id: string; label: string; required: number; toBuy: number }, which: 'required' | 'buy'): HTMLElement {
+  const row = document.createElement('div')
+  row.className = 'mat-row'
+  row.dataset.item = line.id
+  const name = document.createElement('div')
+  name.className = 'mat-name'
+  name.textContent = line.label
+  const qty = document.createElement('div')
+  const buy = document.createElement('strong')
+  buy.className = 'mat-buy'
+  buy.textContent = qtyText(line.id, which === 'required' ? line.required : line.toBuy)
+  qty.append(buy)
+  row.append(name, qty)
+  return row
+}
+
 function fillMaterials(result: OkResult): void {
-  const host = byId('material-list')
-  host.replaceChildren()
+  const requiredHost = byId('material-required')
+  const buyHost = byId('material-buy')
+  requiredHost.replaceChildren()
+  buyHost.replaceChildren()
+  byId('materials-buy-title').textContent = `Materials to buy (${formatFlex(result.inputs.reservePercent)}% safety factor)`
   for (const line of result.materials.lines) {
-    const row = document.createElement('div')
-    row.className = 'mat-row'
-    row.dataset.item = line.id
-    const name = document.createElement('div')
-    name.className = 'mat-name'
-    name.textContent = line.label
-    const qty = document.createElement('div')
-    const buy = document.createElement('strong')
-    buy.className = 'mat-buy'
-    buy.textContent = qtyText(line.id, line.toBuy)
-    const req = document.createElement('span')
-    req.className = 'mat-req'
-    const feet = line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''
-    req.textContent = `${qtyText(line.id, line.required)} required${feet}`
-    qty.append(buy, req)
-    row.append(name, qty)
-    host.append(row)
+    if (line.id !== 'pallets') requiredHost.append(materialRow(line, 'required'))
+    buyHost.append(materialRow(line, 'buy'))
   }
 }
 
@@ -510,7 +519,12 @@ function paintProjects(): void {
     table.className = 'cmp'
     const thead = document.createElement('thead')
     const head = document.createElement('tr')
-    for (const label of ['Project', 'Type', 'Piles', 'ft', 'Low gal', 'Std gal', 'High gal', 'Bags', 'Bags to buy', 'Pallets', 'Water gal', 'Bars', 'Couplers', 'Heads', 'Casing', 'Actions']) {
+    for (const label of [
+      'Project', 'Type', 'Piles', 'ft', 'Low gal', 'Std gal', 'High gal',
+      'Cement required', 'Water required', 'Bars required', 'Couplers required', 'Heads required', 'Square plates required', 'Nuts required', 'Casing required',
+      'Cement to buy', 'Water to buy', 'Pallets', 'Bars to buy', 'Couplers to buy', 'Heads to buy', 'Square plates to buy', 'Nuts to buy', 'Casing to buy',
+      'Actions',
+    ]) {
       const th = document.createElement('th')
       th.textContent = label
       th.scope = 'col'
@@ -549,14 +563,23 @@ function projectRow(project: SavedProject): HTMLTableRowElement {
     addCell(tr, 'Low gal', formatNumber(result.project.low, 1))
     addCell(tr, 'Std gal', formatNumber(result.project.standard, 1))
     addCell(tr, 'High gal', formatNumber(result.project.high, 1))
-    addCell(tr, 'Bags', formatNumber(result.bagsCeil, 0))
-    addCell(tr, 'Bags to buy', formatNumber(result.bagsToBuy, 0))
-    addCell(tr, 'Pallets', formatNumber(result.palletsToBuy, 0))
-    addCell(tr, 'Water gal', formatFlex(result.waterToBuyGal))
-    addCell(tr, 'Bars', formatFlex(lineQty(result, 'bars').toBuy))
-    addCell(tr, 'Couplers', formatFlex(lineQty(result, 'couplers').toBuy))
-    addCell(tr, 'Heads', formatFlex(lineQty(result, 'heads').toBuy))
-    addCell(tr, 'Casing', formatFlex(lineQty(result, 'casing').toBuy))
+    addCell(tr, 'Cement required', qtyText('cement', lineQty(result, 'cement').required))
+    addCell(tr, 'Water required', qtyText('water', lineQty(result, 'water').required))
+    addCell(tr, 'Bars required', qtyText('bars', lineQty(result, 'bars').required))
+    addCell(tr, 'Couplers required', qtyText('couplers', lineQty(result, 'couplers').required))
+    addCell(tr, 'Heads required', qtyText('heads', lineQty(result, 'heads').required))
+    addCell(tr, 'Square plates required', qtyText('plates', lineQty(result, 'plates').required))
+    addCell(tr, 'Nuts required', qtyText('nuts', lineQty(result, 'nuts').required))
+    addCell(tr, 'Casing required', qtyText('casing', lineQty(result, 'casing').required))
+    addCell(tr, 'Cement to buy', qtyText('cement', lineQty(result, 'cement').toBuy))
+    addCell(tr, 'Water to buy', qtyText('water', lineQty(result, 'water').toBuy))
+    addCell(tr, 'Pallets', qtyText('pallets', lineQty(result, 'pallets').toBuy))
+    addCell(tr, 'Bars to buy', qtyText('bars', lineQty(result, 'bars').toBuy))
+    addCell(tr, 'Couplers to buy', qtyText('couplers', lineQty(result, 'couplers').toBuy))
+    addCell(tr, 'Heads to buy', qtyText('heads', lineQty(result, 'heads').toBuy))
+    addCell(tr, 'Square plates to buy', qtyText('plates', lineQty(result, 'plates').toBuy))
+    addCell(tr, 'Nuts to buy', qtyText('nuts', lineQty(result, 'nuts').toBuy))
+    addCell(tr, 'Casing to buy', qtyText('casing', lineQty(result, 'casing').toBuy))
   }
   const actions = document.createElement('td')
   actions.className = 'actions-cell'
@@ -704,11 +727,14 @@ function fillProjectSheet(result: Result): void {
   sheet.append(p('sheet-meta', new Date().toLocaleDateString('en-US', { dateStyle: 'long' })))
   if (result.densityOutOfSpec) sheet.append(p('banner banner-warn', 'OUT OF SPEC — density is below 15 lb/gal.'))
   sheet.append(p('sheet-meta', PROJECT_TYPE_LABEL[result.inputs.projectType]))
-  sheet.append(h('h3', 'Materials to buy'))
+  sheet.append(h('h3', 'Materials required'))
   for (const line of result.materials.lines) {
-    const feet = line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''
-    sheet.append(lineRow({ label: line.label, value: `${qtyText(line.id, line.toBuy)} to buy` }))
-    sheet.append(p('mat-req', `${qtyText(line.id, line.required)} required${feet}`))
+    if (line.id === 'pallets') continue
+    sheet.append(lineRow({ label: line.label, value: qtyText(line.id, line.required) }))
+  }
+  sheet.append(h('h3', `Materials to buy (${formatFlex(result.inputs.reservePercent)}% safety factor)`))
+  for (const line of result.materials.lines) {
+    sheet.append(lineRow({ label: line.label, value: qtyText(line.id, line.toBuy) }))
   }
   sheet.append(p('sheet-kicker', 'INFERRED field consumption'))
   sheet.append(p('big', `${formatNumber(result.perPile.standard, 2)} gal / pile`))
@@ -762,7 +788,8 @@ function fillComparisonSheet(): void {
       ['Bags w/ reserve', row.bagsReserve],
       ['Pallets', row.pallets],
       ['Water gal', row.water],
-      ['Order', row.orderLine ?? ''],
+      ['Required', row.requiredLine ?? ''],
+      ['To buy', row.orderLine ?? ''],
     ]) {
       sheet.append(lineRow({ label, value }))
     }
@@ -786,9 +813,13 @@ function projectLines(result: OkResult): PdfLine[] {
     { label: `Pallets (${formatFlex(result.inputs.bagsPerPallet)} bags/pallet)`, value: formatNumber(result.palletsToBuy, 0) },
     { label: 'Water to buy', value: `${formatFlex(result.waterToBuyGal)} gal` },
     { label: 'Project type', value: PROJECT_TYPE_LABEL[result.inputs.projectType] },
+    ...result.materials.lines.filter((line) => line.id !== 'pallets').map((line) => ({
+      label: `${line.label} required`,
+      value: qtyText(line.id, line.required),
+    })),
     ...result.materials.lines.map((line) => ({
-      label: line.label,
-      value: `${qtyText(line.id, line.toBuy)} to buy · ${qtyText(line.id, line.required)} required${line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''}`,
+      label: line.id === 'pallets' ? line.label : `${line.label} to buy`,
+      value: qtyText(line.id, line.toBuy),
     })),
   ]
 }
@@ -814,7 +845,8 @@ function comparisonRow(result: OkResult): ComparisonRow {
     bagsReserve: formatNumber(result.bagsToBuy, 0),
     pallets: formatNumber(result.palletsToBuy, 0),
     water: formatFlex(result.waterToBuyGal),
-    orderLine: `Bars ${formatFlex(lineQty(result, 'bars').toBuy)} · Couplers ${formatFlex(lineQty(result, 'couplers').toBuy)} · Heads ${formatFlex(lineQty(result, 'heads').toBuy)} · Casing ${formatFlex(lineQty(result, 'casing').toBuy)}`,
+    orderLine: `To buy: cement ${qtyText('cement', lineQty(result, 'cement').toBuy)}, water ${qtyText('water', lineQty(result, 'water').toBuy)}, pallets ${qtyText('pallets', lineQty(result, 'pallets').toBuy)}, bars ${qtyText('bars', lineQty(result, 'bars').toBuy)}, couplers ${qtyText('couplers', lineQty(result, 'couplers').toBuy)}, heads ${qtyText('heads', lineQty(result, 'heads').toBuy)}, square plates ${qtyText('plates', lineQty(result, 'plates').toBuy)}, nuts ${qtyText('nuts', lineQty(result, 'nuts').toBuy)}, casing ${qtyText('casing', lineQty(result, 'casing').toBuy)}`,
+    requiredLine: `Required: cement ${qtyText('cement', lineQty(result, 'cement').required)}, water ${qtyText('water', lineQty(result, 'water').required)}, bars ${qtyText('bars', lineQty(result, 'bars').required)}, couplers ${qtyText('couplers', lineQty(result, 'couplers').required)}, heads ${qtyText('heads', lineQty(result, 'heads').required)}, square plates ${qtyText('plates', lineQty(result, 'plates').required)}, nuts ${qtyText('nuts', lineQty(result, 'nuts').required)}, casing ${qtyText('casing', lineQty(result, 'casing').required)}`,
   }
 }
 

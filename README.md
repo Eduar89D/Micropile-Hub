@@ -1,4 +1,4 @@
-# MicroPile Hub 2.0
+# MicroPile Hub 2.1
 
 Field calculator for [BASEco](https://github.com/Eduar89D/Micropile-Hub) (St. George, Utah). It runs in the browser, including iPhone Safari, with no server. Projects stay on the phone.
 
@@ -34,4 +34,4 @@ Pushes to `main` run `.github/workflows/pages.yml` (test, build, GitHub Pages). 
 5. Skip the suggested workflow templates. `pages.yml` is already the publisher.
 6. Open the **Actions** tab, select **Deploy GitHub Pages**, and **Re-run all jobs**.
 
-Footer: v2.0 — developed by ED
+Footer: v2.1 — developed by ED

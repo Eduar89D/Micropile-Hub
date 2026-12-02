@@ -40,7 +40,7 @@ const must = [
   'Pallets (35 bags/pallet)',
   'OUT OF SPEC',
   'Coming soon',
-  'v2.0 — developed by ED',
+  'v2.1 — developed by ED',
   '4.538',
   '0.746',
   '5.284',

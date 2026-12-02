@@ -1,8 +1,8 @@
 /** BASEco grout model. Field gallons use the mass balance rounded to 2 decimals (35.79), then the ±10% range. Bag purchasing divides that project total by the unrounded yield so 50 piles is 176.155 bags, not 3.52 × 50. */
 
-export const APP_VERSION = '2.0'
+export const APP_VERSION = '2.1'
 export const FOOTER = `v${APP_VERSION} — developed by ED`
-export const APP_DOCUMENT_TITLE = 'MicroPile Hub 2.0'
+export const APP_DOCUMENT_TITLE = 'MicroPile Hub 2.1'
 export const HEAD_LABEL = 'Head 2.5 in'
 export const CASING_DIAMETER_IN = 3
 
@@ -301,7 +301,7 @@ export function casingPipesRequiredCount(input: Inputs): { perPile: number; requ
 }
 
 export function casingItemLabel(pipeLengthFt: number): string {
-  return `Casing (fat pipe) ${formatFlex(CASING_DIAMETER_IN)} in x ${formatFlex(pipeLengthFt)} ft`
+  return `Casing pipes (${formatFlex(CASING_DIAMETER_IN)} in x ${formatFlex(pipeLengthFt)} ft)`
 }
 
 function orderQty(required: number, reservePercent: number): number {
@@ -323,27 +323,28 @@ export function buildMaterials(
   const barFeetRequired = barsRequired * input.barLengthFt
   const barsToBuy = orderQty(barsRequired, reserve)
   const barFeetToBuy = barsToBuy * input.barLengthFt
-  const palletsRequired = input.bagsPerPallet > 0 ? ceilStable(cement.bagsRequired / input.bagsPerPallet) : 0
   const waterRequired = cement.bagsRequired * input.waterGalPerBag
+  const cementToBuy = orderQty(cement.bagsRequired, reserve)
+  const palletsToOrder = input.bagsPerPallet > 0 ? ceilStable(cementToBuy / input.bagsPerPallet) : 0
   const lines: MaterialLine[] = [
-    { id: 'cement', label: 'Cement bags', required: cement.bagsRequired, toBuy: cement.bagsToBuy },
-    { id: 'water', label: 'Water', required: waterRequired, toBuy: cement.waterToBuyGal },
-    {
-      id: 'pallets',
-      label: `Pallets (${formatFlex(input.bagsPerPallet)} bags/pallet)`,
-      required: palletsRequired,
-      toBuy: cement.palletsToBuy,
-    },
+    { id: 'cement', label: 'Cement bags', required: cement.bagsRequired, toBuy: cementToBuy },
+    { id: 'water', label: 'Water', required: waterRequired, toBuy: orderQty(waterRequired, reserve) },
     { id: 'bars', label: 'Bars', required: barsRequired, toBuy: barsToBuy },
     { id: 'couplers', label: 'Couplers', required: couplersRequired, toBuy: orderQty(couplersRequired, reserve) },
     { id: 'heads', label: HEAD_LABEL, required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
-    { id: 'plates', label: 'Plates', required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
+    { id: 'plates', label: 'Square plates', required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
     { id: 'nuts', label: 'Nuts', required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
     {
       id: 'casing',
       label: casingItemLabel(input.casingPipeLengthFt),
       required: casing.required,
       toBuy: orderQty(casing.required, reserve),
+    },
+    {
+      id: 'pallets',
+      label: `Pallets (${formatFlex(input.bagsPerPallet)} bags/pallet)`,
+      required: palletsToOrder,
+      toBuy: palletsToOrder,
     },
   ]
   return {
