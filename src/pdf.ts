@@ -17,6 +17,7 @@ export interface ComparisonRow {
   bagsReserve: string
   pallets: string
   water: string
+  orderLine?: string
 }
 
 const MARGIN = 40
@@ -158,7 +159,7 @@ export function buildComparisonPdf(
   doc.text(date, MARGIN, y)
   y += 20
 
-  const columns: Array<{ key: keyof ComparisonRow; label: string; width: number }> = [
+  const columns: Array<{ key: Exclude<keyof ComparisonRow, 'orderLine'>; label: string; width: number }> = [
     { key: 'name', label: 'Project', width: 100 },
     { key: 'piles', label: 'Piles', width: 36 },
     { key: 'feet', label: 'ft', width: 42 },
@@ -205,7 +206,13 @@ export function buildComparisonPdf(
       doc.text(clipped, x, y)
       x += column.width
     }
-    y += 16
+    y += 14
+    if (row.orderLine) {
+      doc.setFontSize(8)
+      doc.text(row.orderLine, MARGIN + 4, y)
+      y += 12
+    }
+    y += 6
   })
 
   if (rows.length === 0) {

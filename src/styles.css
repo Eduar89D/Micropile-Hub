@@ -232,6 +232,72 @@ input[type="number"] {
 
 .purchase-row strong { font-size: 1.25rem; }
 
+.field-label {
+  margin: 14px 0 8px;
+  font-weight: 800;
+}
+
+select {
+  min-height: 52px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+}
+
+.toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.toggle .btn[aria-pressed='true'] {
+  background: var(--brand);
+  border-color: var(--on-brand);
+  color: var(--on-brand);
+}
+
+.mat-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: end;
+  padding: 12px 0;
+  border-bottom: 2px solid var(--line);
+}
+
+.mat-name {
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.mat-buy {
+  display: block;
+  font-size: 2.1rem;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  text-align: right;
+}
+
+.mat-req {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: right;
+}
+
+#settings summary {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+}
+
+#casing-depth-wrap { margin-top: 12px; }
+
 .reserve-field { margin-top: 8px; }
 
 table {

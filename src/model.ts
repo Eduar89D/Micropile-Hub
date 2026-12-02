@@ -1,8 +1,19 @@
 /** BASEco grout model. Field gallons use the mass balance rounded to 2 decimals (35.79), then the ±10% range. Bag purchasing divides that project total by the unrounded yield so 50 piles is 176.155 bags, not 3.52 × 50. */
 
-export const APP_VERSION = '1.3'
+export const APP_VERSION = '2.0'
 export const FOOTER = `v${APP_VERSION} — developed by ED`
-export const APP_DOCUMENT_TITLE = `MicroPile Hub – Grout Consumption Calculator ${APP_VERSION}`
+export const APP_DOCUMENT_TITLE = 'MicroPile Hub 2.0'
+export const HEAD_LABEL = 'Head 2.5 in'
+export const CASING_DIAMETER_IN = 3
+
+/** Casing footage is asked per pile. `projectTotal` is reserved so a later job-total field can switch modes in one place. */
+export type CasingMode = 'perPile' | 'projectTotal'
+export type ProjectType = 'newConstruction' | 'existingStructure'
+
+export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
+  newConstruction: 'New construction (free ground)',
+  existingStructure: 'Existing structure',
+}
 export const SPEC_DENSITY_LB_PER_GAL = 15
 export const SCENARIO_DENSITIES = [16, 15, 14] as const
 export const GEOMETRY_REFERENCE = { annular: 4.53, inner: 0.77, total: 5.3 } as const
@@ -31,6 +42,13 @@ export interface Inputs {
   barFeet: number
   barInches: number
   couplerCount: number
+  projectType: ProjectType
+  casingEnabled: boolean
+  casingMode: CasingMode
+  casingFtPerPile: number
+  totalCasingFt: number
+  barLengthFt: number
+  casingPipeLengthFt: number
 }
 
 export function defaults(): Inputs {
@@ -55,6 +73,13 @@ export function defaults(): Inputs {
     barFeet: 9,
     barInches: 10,
     couplerCount: 2,
+    projectType: 'newConstruction',
+    casingEnabled: true,
+    casingMode: 'perPile',
+    casingFtPerPile: 6,
+    totalCasingFt: 0,
+    barLengthFt: 10,
+    casingPipeLengthFt: 3,
   }
 }
 
@@ -103,6 +128,23 @@ export interface OkResult {
   densityOutOfSpec: boolean
   scenarios: DensityScenario[]
   geometry: Geometry
+  materials: Materials
+}
+
+export interface MaterialLine {
+  id: string
+  label: string
+  required: number
+  toBuy: number
+}
+
+export interface Materials {
+  barsPerPile: number
+  couplersPerPile: number
+  casingPipesPerPile: number
+  barFeetRequired: number
+  barFeetToBuy: number
+  lines: MaterialLine[]
 }
 
 export interface ErrResult {
@@ -161,7 +203,7 @@ function finite(value: number): boolean {
 function validate(input: Inputs): string | null {
   const fields: Array<[number, string]> = [
     [input.pileCount, 'Number of piles'],
-    [input.lengthPerPileFt, 'Length per pile'],
+    [input.lengthPerPileFt, 'Depth per pile'],
     [input.bagsPerBatch, 'Bags per batch'],
     [input.lbPerBag, 'Pounds per bag'],
     [input.waterGalPerBatch, 'Water per batch'],
@@ -179,12 +221,19 @@ function validate(input: Inputs): string | null {
     [input.barFeet, 'Bar length feet'],
     [input.barInches, 'Bar length inches'],
     [input.couplerCount, 'Couplers'],
+    [input.casingFtPerPile, 'Casing depth per pile'],
+    [input.totalCasingFt, 'Total casing'],
+    [input.barLengthFt, 'Bar length'],
+    [input.casingPipeLengthFt, 'Casing pipe length'],
   ]
   for (const [value, label] of fields) {
     if (!finite(value)) return `Enter a number for ${label}.`
   }
   if (input.pileCount < 0) return 'Number of piles cannot be negative.'
-  if (input.lengthPerPileFt < 0) return 'Length per pile cannot be negative.'
+  if (input.lengthPerPileFt < 0) return 'Depth per pile cannot be negative.'
+  if (input.casingFtPerPile < 0 || input.totalCasingFt < 0) return 'Casing depth cannot be negative.'
+  if (!(input.barLengthFt > 0)) return 'Bar length must be greater than 0.'
+  if (!(input.casingPipeLengthFt > 0)) return 'Casing pipe length must be greater than 0.'
   if (!(input.bagsPerBatch > 0)) return 'Bags per batch must be greater than 0.'
   if (!(input.bagsPerPallet > 0)) return 'Bags per pallet must be greater than 0.'
   if (!(input.densityLbPerGal > 0)) return 'Grout density must be greater than 0 lb/gal.'
@@ -220,6 +269,90 @@ export function geometryOf(input: Inputs): Geometry {
       inner: innerGal - GEOMETRY_REFERENCE.inner,
       total: totalGal - GEOMETRY_REFERENCE.total,
     },
+  }
+}
+
+export function barsPerPileCount(depthFt: number, barLengthFt: number): number {
+  if (!(barLengthFt > 0) || !(depthFt > 0)) return 0
+  return ceilStable(depthFt / barLengthFt)
+}
+
+export function couplersPerPileCount(bars: number): number {
+  return Math.max(0, bars - 1)
+}
+
+export function casingFeetEachPile(input: Inputs): number {
+  if (!input.casingEnabled) return 0
+  if (input.casingMode === 'projectTotal') {
+    return input.pileCount > 0 ? Math.max(0, input.totalCasingFt) / input.pileCount : 0
+  }
+  return Math.max(0, input.casingFtPerPile)
+}
+
+export function casingPipesRequiredCount(input: Inputs): { perPile: number; required: number } {
+  if (!input.casingEnabled || !(input.casingPipeLengthFt > 0)) return { perPile: 0, required: 0 }
+  if (input.casingMode === 'projectTotal') {
+    const required = ceilStable(Math.max(0, input.totalCasingFt) / input.casingPipeLengthFt)
+    const perPile = input.pileCount > 0 ? required / input.pileCount : 0
+    return { perPile, required }
+  }
+  const perPile = ceilStable(Math.max(0, input.casingFtPerPile) / input.casingPipeLengthFt)
+  return { perPile, required: perPile * Math.max(0, input.pileCount) }
+}
+
+export function casingItemLabel(pipeLengthFt: number): string {
+  return `Casing (fat pipe) ${formatFlex(CASING_DIAMETER_IN)} in x ${formatFlex(pipeLengthFt)} ft`
+}
+
+function orderQty(required: number, reservePercent: number): number {
+  return ceilStable(required * (1 + reservePercent / 100))
+}
+
+export function buildMaterials(
+  input: Inputs,
+  cement: { bagsRequired: number; bagsToBuy: number; palletsToBuy: number; waterToBuyGal: number },
+): Materials {
+  const piles = Math.max(0, input.pileCount)
+  const barsEach = barsPerPileCount(input.lengthPerPileFt, input.barLengthFt)
+  const couplersEach = couplersPerPileCount(barsEach)
+  const barsRequired = barsEach * piles
+  const couplersRequired = couplersEach * piles
+  const headsRequired = piles
+  const casing = casingPipesRequiredCount(input)
+  const reserve = input.reservePercent
+  const barFeetRequired = barsRequired * input.barLengthFt
+  const barsToBuy = orderQty(barsRequired, reserve)
+  const barFeetToBuy = barsToBuy * input.barLengthFt
+  const palletsRequired = input.bagsPerPallet > 0 ? ceilStable(cement.bagsRequired / input.bagsPerPallet) : 0
+  const waterRequired = cement.bagsRequired * input.waterGalPerBag
+  const lines: MaterialLine[] = [
+    { id: 'cement', label: 'Cement bags', required: cement.bagsRequired, toBuy: cement.bagsToBuy },
+    { id: 'water', label: 'Water', required: waterRequired, toBuy: cement.waterToBuyGal },
+    {
+      id: 'pallets',
+      label: `Pallets (${formatFlex(input.bagsPerPallet)} bags/pallet)`,
+      required: palletsRequired,
+      toBuy: cement.palletsToBuy,
+    },
+    { id: 'bars', label: 'Bars', required: barsRequired, toBuy: barsToBuy },
+    { id: 'couplers', label: 'Couplers', required: couplersRequired, toBuy: orderQty(couplersRequired, reserve) },
+    { id: 'heads', label: HEAD_LABEL, required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
+    { id: 'plates', label: 'Plates', required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
+    { id: 'nuts', label: 'Nuts', required: headsRequired, toBuy: orderQty(headsRequired, reserve) },
+    {
+      id: 'casing',
+      label: casingItemLabel(input.casingPipeLengthFt),
+      required: casing.required,
+      toBuy: orderQty(casing.required, reserve),
+    },
+  ]
+  return {
+    barsPerPile: barsEach,
+    couplersPerPile: couplersEach,
+    casingPipesPerPile: casing.perPile,
+    barFeetRequired,
+    barFeetToBuy,
+    lines,
   }
 }
 
@@ -259,6 +392,12 @@ export function compute(input: Inputs): Result {
   const palletsExact = bagsToBuy / input.bagsPerPallet
   const palletsToBuy = ceilStable(palletsExact)
   const waterToBuyGal = bagsToBuy * input.waterGalPerBag
+  const materials = buildMaterials(input, {
+    bagsRequired: bagsCeil,
+    bagsToBuy,
+    palletsToBuy,
+    waterToBuyGal,
+  })
   const scenarios: DensityScenario[] = SCENARIO_DENSITIES.map((density) => ({
     density,
     galPerPile: roundHalfUp(
@@ -291,5 +430,6 @@ export function compute(input: Inputs): Result {
     densityOutOfSpec: input.densityLbPerGal < SPEC_DENSITY_LB_PER_GAL,
     scenarios,
     geometry: geometryOf(input),
+    materials,
   }
 }

@@ -30,14 +30,18 @@ export function storageAvailable(): boolean {
 }
 
 function normalize(raw: Partial<Inputs> | undefined): Inputs {
-  const base = defaults()
-  if (!raw) return base
-  const next = { ...base }
-  for (const key of Object.keys(base) as Array<keyof Inputs>) {
+  const next = defaults()
+  if (!raw) return next
+  if (typeof raw.projectName === 'string') next.projectName = raw.projectName
+  if (raw.projectType === 'newConstruction' || raw.projectType === 'existingStructure') {
+    next.projectType = raw.projectType
+  }
+  if (raw.casingMode === 'perPile' || raw.casingMode === 'projectTotal') next.casingMode = raw.casingMode
+  if (typeof raw.casingEnabled === 'boolean') next.casingEnabled = raw.casingEnabled
+  for (const key of Object.keys(next) as Array<keyof Inputs>) {
     const value = raw[key]
-    if (typeof value === 'string' && key === 'projectName') next.projectName = value
-    if (typeof value === 'number' && Number.isFinite(value) && key !== 'projectName') {
-      next[key] = value
+    if (typeof value === 'number' && Number.isFinite(value) && typeof next[key] === 'number') {
+      next[key] = value as never
     }
   }
   return next

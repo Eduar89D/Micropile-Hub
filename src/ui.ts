@@ -2,6 +2,7 @@ import { wordmarkSvg } from './logo'
 import {
   APP_DOCUMENT_TITLE,
   FOOTER,
+  PROJECT_TYPE_LABEL,
   compute,
   defaults,
   formatFlex,
@@ -35,6 +36,9 @@ let logoDataUrl: Promise<string | undefined> | null = null
 const NUMERIC: Array<[keyof Inputs, string]> = [
   ['pileCount', 'pile-count'],
   ['lengthPerPileFt', 'length-ft'],
+  ['casingFtPerPile', 'casing-ft'],
+  ['barLengthFt', 'bar-length'],
+  ['casingPipeLengthFt', 'pipe-length'],
   ['bagsPerBatch', 'bags-per-batch'],
   ['lbPerBag', 'lb-per-bag'],
   ['waterGalPerBatch', 'water-gal'],
@@ -66,8 +70,8 @@ function shell(): string {
     <div id="app-main">
       <header class="top">
         ${wordmarkSvg()}
-        <p class="product">MicroPile Hub</p>
-        <h1>Grout Consumption Calculator</h1>
+        <p class="product">MicroPile Hub 2.0</p>
+        <h1>Grout and materials</h1>
         <p class="where">St. George, Utah</p>
       </header>
       <p id="live" class="sr-only" aria-live="polite"></p>
@@ -79,11 +83,41 @@ function shell(): string {
           </div>
           <div class="grid-2">
             ${field('project-name', 'Project name', 'text', 'e.g. River Road wall', true)}
-            ${numField('pile-count', 'Number of piles', '1', '0')}
-            ${numField('length-ft', 'Length per pile (ft)', '0.1', '0')}
+            ${numField('pile-count', 'Number of micropiles', '1', '0')}
+            ${numField('length-ft', 'Depth per pile (ft)', '0.1', '0')}
+          </div>
+          <label class="field span-2" for="project-type">Project type
+            <select id="project-type">
+              <option value="newConstruction">New construction (free ground)</option>
+              <option value="existingStructure">Existing structure</option>
+            </select>
+          </label>
+          <p class="field-label">Casing</p>
+          <div class="toggle" role="group" aria-label="Casing">
+            <button type="button" class="btn" id="casing-yes" aria-pressed="true">Yes</button>
+            <button type="button" class="btn" id="casing-no" aria-pressed="false">No</button>
+          </div>
+          <div id="casing-depth-wrap">
+            ${numField('casing-ft', 'Casing depth per pile (ft)', '0.1', '0')}
           </div>
           <p class="total-ft" id="total-ft"></p>
         </section>
+
+        <section class="card" id="materials">
+          <h2>Materials to buy</h2>
+          <div id="material-list"></div>
+        </section>
+
+        <details class="card" id="settings">
+          <summary>Settings</summary>
+          <div class="grid-2">
+            ${numField('bar-length', 'Bar length (ft)', '0.1', '0.1')}
+            ${numField('pipe-length', 'Casing pipe length (ft)', '0.1', '0.1')}
+            ${numField('reserve', 'Purchase reserve – simple ground (%)', '0.1', '0')}
+            ${numField('bags-per-pallet', 'Pallets (bags per pallet)', '1', '1')}
+            ${numField('water-per-bag', 'Water (gal per bag)', '0.1', '0')}
+          </div>
+          <p class="note">For simple, standard ground. Medium and hard ground factors are coming later.</p>
 
         <section class="card" id="field">
           <p><span class="badge" id="inferred-badge">INFERRED</span></p>
@@ -117,16 +151,6 @@ function shell(): string {
         <section class="card" id="purchase">
           <h2>Cement and water to buy</h2>
           <div class="purchase" id="purchase-rows"></div>
-          <label class="field reserve-field" for="reserve">Purchase reserve – simple ground (%)
-            <input id="reserve" type="number" inputmode="decimal" min="0" step="0.1" />
-          </label>
-          <label class="field reserve-field" for="bags-per-pallet">Pallets (bags per pallet)
-            <input id="bags-per-pallet" type="number" inputmode="decimal" min="1" step="1" />
-          </label>
-          <label class="field reserve-field" for="water-per-bag">Water to buy (gal per bag)
-            <input id="water-per-bag" type="number" inputmode="decimal" min="0" step="0.1" />
-          </label>
-          <p class="note">For simple, standard ground. Medium and hard ground factors are coming later.</p>
         </section>
 
         <section class="card" id="scenarios">
@@ -175,8 +199,9 @@ function shell(): string {
             <li>High water table</li>
             <li>Loose fill</li>
           </ul>
-          <button type="button" class="btn" id="special-open" disabled>Not available in 1.3</button>
+          <button type="button" class="btn" id="special-open" disabled>Not available in 2.0</button>
         </section>
+        </details>
 
         <section class="card" id="projects">
           <h2>Saved on this phone</h2>
@@ -231,6 +256,12 @@ function bind(): void {
     inputs = readInputs()
     refresh()
   })
+  byId('calc').addEventListener('change', () => {
+    inputs = readInputs()
+    refresh()
+  })
+  byId('casing-yes').addEventListener('click', () => setCasing(true))
+  byId('casing-no').addEventListener('click', () => setCasing(false))
   byId('reset').addEventListener('click', () => {
     if (!confirm('Reset all inputs to the BASEco defaults?')) return
     inputs = defaults()
@@ -259,9 +290,20 @@ function byId<T extends HTMLElement>(id: string): T {
   return node as T
 }
 
+function setCasing(on: boolean): void {
+  byId('casing-yes').setAttribute('aria-pressed', String(on))
+  byId('casing-no').setAttribute('aria-pressed', String(!on))
+  inputs = readInputs()
+  refresh()
+}
+
 function readInputs(): Inputs {
   const next = defaults()
   next.projectName = byId<HTMLInputElement>('project-name').value
+  next.casingEnabled = byId('casing-yes').getAttribute('aria-pressed') === 'true'
+  next.casingMode = 'perPile'
+  const projectType = byId<HTMLSelectElement>('project-type').value
+  next.projectType = projectType === 'existingStructure' ? 'existingStructure' : 'newConstruction'
   for (const [key, id] of NUMERIC) {
     const raw = byId<HTMLInputElement>(id).value.trim()
     const value = raw === '' ? Number.NaN : Number(raw)
@@ -270,8 +312,16 @@ function readInputs(): Inputs {
   return next
 }
 
+function syncChoices(): void {
+  byId('casing-yes').setAttribute('aria-pressed', String(inputs.casingEnabled))
+  byId('casing-no').setAttribute('aria-pressed', String(!inputs.casingEnabled))
+  byId('casing-depth-wrap').hidden = !inputs.casingEnabled
+  byId<HTMLSelectElement>('project-type').value = inputs.projectType
+}
+
 function applyInputs(): void {
   byId<HTMLInputElement>('project-name').value = inputs.projectName
+  syncChoices()
   for (const [key, id] of NUMERIC) {
     const value = inputs[key]
     byId<HTMLInputElement>(id).value = typeof value === 'number' ? String(value) : ''
@@ -280,6 +330,7 @@ function applyInputs(): void {
 
 function refresh(): void {
   const result = compute(inputs)
+  syncChoices()
   paint(result)
   paintProjects()
   if (byId('pdf-preview').hidden) fillProjectSheet(result)
@@ -298,6 +349,7 @@ function paint(result: Result): void {
     byId('pile-range').replaceChildren()
     byId('project-range').replaceChildren()
     byId('purchase-rows').replaceChildren()
+    byId('material-list').replaceChildren()
     byId('scenario-body').replaceChildren()
     text('geom-annular', '—')
     text('geom-inner', '—')
@@ -319,6 +371,7 @@ function paint(result: Result): void {
   )
   fillTrio('project-range', result.project, 1, 'gal')
   fillPurchase(result)
+  fillMaterials(result)
   fillScenarios(result)
   fillGeometry(result)
   text('live', `${formatNumber(result.perPile.standard, 2)} gallons per pile, inferred.`)
@@ -364,6 +417,41 @@ function fillPurchase(result: OkResult): void {
     const strong = document.createElement('strong')
     strong.textContent = value
     row.append(span, strong)
+    host.append(row)
+  }
+}
+
+function lineQty(result: OkResult, id: string) {
+  const line = result.materials.lines.find((item) => item.id === id)
+  if (!line) throw new Error(id)
+  return line
+}
+
+function qtyText(id: string, value: number): string {
+  if (id === 'water') return `${formatFlex(value)} gal`
+  return formatFlex(value)
+}
+
+function fillMaterials(result: OkResult): void {
+  const host = byId('material-list')
+  host.replaceChildren()
+  for (const line of result.materials.lines) {
+    const row = document.createElement('div')
+    row.className = 'mat-row'
+    row.dataset.item = line.id
+    const name = document.createElement('div')
+    name.className = 'mat-name'
+    name.textContent = line.label
+    const qty = document.createElement('div')
+    const buy = document.createElement('strong')
+    buy.className = 'mat-buy'
+    buy.textContent = qtyText(line.id, line.toBuy)
+    const req = document.createElement('span')
+    req.className = 'mat-req'
+    const feet = line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''
+    req.textContent = `${qtyText(line.id, line.required)} required${feet}`
+    qty.append(buy, req)
+    row.append(name, qty)
     host.append(row)
   }
 }
@@ -422,7 +510,7 @@ function paintProjects(): void {
     table.className = 'cmp'
     const thead = document.createElement('thead')
     const head = document.createElement('tr')
-    for (const label of ['Project', 'Piles', 'ft', 'Low gal', 'Std gal', 'High gal', 'Bags', 'Bags w/ reserve', 'Pallets', 'Water gal', 'Actions']) {
+    for (const label of ['Project', 'Type', 'Piles', 'ft', 'Low gal', 'Std gal', 'High gal', 'Bags', 'Bags to buy', 'Pallets', 'Water gal', 'Bars', 'Couplers', 'Heads', 'Casing', 'Actions']) {
       const th = document.createElement('th')
       th.textContent = label
       th.scope = 'col'
@@ -455,15 +543,20 @@ function projectRow(project: SavedProject): HTMLTableRowElement {
     tr.append(td)
   } else {
     addCell(tr, 'Project', name)
+    addCell(tr, 'Type', PROJECT_TYPE_LABEL[result.inputs.projectType])
     addCell(tr, 'Piles', formatFlex(result.inputs.pileCount))
     addCell(tr, 'ft', formatFlex(result.totalFt))
     addCell(tr, 'Low gal', formatNumber(result.project.low, 1))
     addCell(tr, 'Std gal', formatNumber(result.project.standard, 1))
     addCell(tr, 'High gal', formatNumber(result.project.high, 1))
     addCell(tr, 'Bags', formatNumber(result.bagsCeil, 0))
-    addCell(tr, 'Bags w/ reserve', formatNumber(result.bagsToBuy, 0))
+    addCell(tr, 'Bags to buy', formatNumber(result.bagsToBuy, 0))
     addCell(tr, 'Pallets', formatNumber(result.palletsToBuy, 0))
     addCell(tr, 'Water gal', formatFlex(result.waterToBuyGal))
+    addCell(tr, 'Bars', formatFlex(lineQty(result, 'bars').toBuy))
+    addCell(tr, 'Couplers', formatFlex(lineQty(result, 'couplers').toBuy))
+    addCell(tr, 'Heads', formatFlex(lineQty(result, 'heads').toBuy))
+    addCell(tr, 'Casing', formatFlex(lineQty(result, 'casing').toBuy))
   }
   const actions = document.createElement('td')
   actions.className = 'actions-cell'
@@ -610,6 +703,13 @@ function fillProjectSheet(result: Result): void {
   sheet.append(h('h2', result.inputs.projectName.trim() || 'Untitled project'))
   sheet.append(p('sheet-meta', new Date().toLocaleDateString('en-US', { dateStyle: 'long' })))
   if (result.densityOutOfSpec) sheet.append(p('banner banner-warn', 'OUT OF SPEC — density is below 15 lb/gal.'))
+  sheet.append(p('sheet-meta', PROJECT_TYPE_LABEL[result.inputs.projectType]))
+  sheet.append(h('h3', 'Materials to buy'))
+  for (const line of result.materials.lines) {
+    const feet = line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''
+    sheet.append(lineRow({ label: line.label, value: `${qtyText(line.id, line.toBuy)} to buy` }))
+    sheet.append(p('mat-req', `${qtyText(line.id, line.required)} required${feet}`))
+  }
   sheet.append(p('sheet-kicker', 'INFERRED field consumption'))
   sheet.append(p('big', `${formatNumber(result.perPile.standard, 2)} gal / pile`))
   const summary = document.createElement('div')
@@ -662,6 +762,7 @@ function fillComparisonSheet(): void {
       ['Bags w/ reserve', row.bagsReserve],
       ['Pallets', row.pallets],
       ['Water gal', row.water],
+      ['Order', row.orderLine ?? ''],
     ]) {
       sheet.append(lineRow({ label, value }))
     }
@@ -684,6 +785,11 @@ function projectLines(result: OkResult): PdfLine[] {
     { label: 'Bags to buy', value: formatNumber(result.bagsToBuy, 0) },
     { label: `Pallets (${formatFlex(result.inputs.bagsPerPallet)} bags/pallet)`, value: formatNumber(result.palletsToBuy, 0) },
     { label: 'Water to buy', value: `${formatFlex(result.waterToBuyGal)} gal` },
+    { label: 'Project type', value: PROJECT_TYPE_LABEL[result.inputs.projectType] },
+    ...result.materials.lines.map((line) => ({
+      label: line.label,
+      value: `${qtyText(line.id, line.toBuy)} to buy · ${qtyText(line.id, line.required)} required${line.id === 'bars' ? ` · ${formatFlex(result.materials.barFeetRequired)} ft` : ''}`,
+    })),
   ]
 }
 
@@ -708,6 +814,7 @@ function comparisonRow(result: OkResult): ComparisonRow {
     bagsReserve: formatNumber(result.bagsToBuy, 0),
     pallets: formatNumber(result.palletsToBuy, 0),
     water: formatFlex(result.waterToBuyGal),
+    orderLine: `Bars ${formatFlex(lineQty(result, 'bars').toBuy)} · Couplers ${formatFlex(lineQty(result, 'couplers').toBuy)} · Heads ${formatFlex(lineQty(result, 'heads').toBuy)} · Casing ${formatFlex(lineQty(result, 'casing').toBuy)}`,
   }
 }
 

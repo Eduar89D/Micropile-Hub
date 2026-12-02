@@ -167,9 +167,77 @@ describe('geometry', () => {
   })
 })
 
+function material(result: ReturnType<typeof at>, id: string) {
+  const line = result.materials.lines.find((item) => item.id === id)
+  if (!line) throw new Error(id)
+  return line
+}
+
+describe('materials', () => {
+  it('counts bars and couplers for 10, 20, 25, 30, 35, and 40 ft', () => {
+    const cases: Array<[number, number, number]> = [
+      [10, 1, 0],
+      [20, 2, 1],
+      [25, 3, 2],
+      [30, 3, 2],
+      [35, 4, 3],
+      [40, 4, 3],
+    ]
+    for (const [depth, bars, couplers] of cases) {
+      const result = at(1, { lengthPerPileFt: depth })
+      expect(result.materials.barsPerPile).toBe(bars)
+      expect(result.materials.couplersPerPile).toBe(couplers)
+    }
+  })
+
+  it('counts casing pipes per pile for 3, 6, 9, and 10 ft', () => {
+    expect(at(1, { casingFtPerPile: 3 }).materials.casingPipesPerPile).toBe(1)
+    expect(at(1, { casingFtPerPile: 6 }).materials.casingPipesPerPile).toBe(2)
+    expect(at(1, { casingFtPerPile: 9 }).materials.casingPipesPerPile).toBe(3)
+    expect(at(1, { casingFtPerPile: 10 }).materials.casingPipesPerPile).toBe(4)
+  })
+
+  it('orders 30 piles at 30 ft with 6 ft of casing each as 60 pipes required and 62 to buy', () => {
+    const casing = material(at(30, { casingFtPerPile: 6 }), 'casing')
+    expect(casing.required).toBe(60)
+    expect(casing.toBuy).toBe(62)
+  })
+
+  it('orders 30 piles at 30 ft with 9 ft of casing each', () => {
+    const result = at(30, { lengthPerPileFt: 30, casingFtPerPile: 9 })
+    expect(material(result, 'bars')).toEqual({ id: 'bars', label: 'Bars', required: 90, toBuy: 93 })
+    expect(material(result, 'couplers').required).toBe(60)
+    expect(material(result, 'couplers').toBuy).toBe(62)
+    expect(material(result, 'heads')).toMatchObject({ label: 'Head 2.5 in', required: 30, toBuy: 31 })
+    expect(material(result, 'plates')).toMatchObject({ required: 30, toBuy: 31 })
+    expect(material(result, 'nuts')).toMatchObject({ required: 30, toBuy: 31 })
+    expect(material(result, 'casing')).toMatchObject({
+      label: 'Casing (fat pipe) 3 in x 3 ft',
+      required: 90,
+      toBuy: 93,
+    })
+    expect(material(result, 'cement')).toMatchObject({ required: 106, toBuy: 109 })
+    expect(result.materials.barFeetRequired).toBe(900)
+    expect(result.bagsCeil).toBe(106)
+    expect(result.bagsToBuy).toBe(109)
+    expect(result.waterToBuyGal).toBe(763)
+  })
+
+  it('drops casing to zero when casing is off', () => {
+    const casing = material(at(30, { casingEnabled: false, casingFtPerPile: 9 }), 'casing')
+    expect(casing.required).toBe(0)
+    expect(casing.toBuy).toBe(0)
+  })
+
+  it('keeps a project-total casing path for a later input', () => {
+    const result = at(10, { casingMode: 'projectTotal', totalCasingFt: 10, casingFtPerPile: 0 })
+    expect(material(result, 'casing').required).toBe(4)
+  })
+})
+
 describe('footer', () => {
   it('uses the required credit line', () => {
-    expect(FOOTER).toBe('v1.3 — developed by ED')
+    expect(FOOTER).toBe('v2.0 — developed by ED')
   })
 })
 

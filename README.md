@@ -1,4 +1,4 @@
-# MicroPile Hub – Grout Consumption Calculator 1.3
+# MicroPile Hub 2.0
 
 Field calculator for [BASEco](https://github.com/Eduar89D/Micropile-Hub) (St. George, Utah). It runs in the browser, including iPhone Safari, with no server. Projects stay on the phone.
 
@@ -7,8 +7,8 @@ Live site: https://eduar89d.github.io/Micropile-Hub/
 ## Use
 
 - Open the site, or on iPhone use Share → Add to Home Screen.
-- Enter the project, batch, density, and tank residual.
-- Results show field consumption (INFERRED), a low / standard / high range, bags, pallets, water, density checks, and geometry.
+- Enter the number of micropiles, the depth, whether the pile has casing, and the project type.
+- The main list is what to buy. Batch, density, bar length, and geometry sit in Settings.
 - The purchase reserve defaults to 3% for simple, standard ground. Medium and hard ground factors are still coming.
 - Save projects on the phone and export a project or the comparison to PDF. On iPhone, Print / Save as PDF uses the on-screen sheet if the file download does not open.
 
@@ -34,4 +34,4 @@ Pushes to `main` run `.github/workflows/pages.yml` (test, build, GitHub Pages). 
 5. Skip the suggested workflow templates. `pages.yml` is already the publisher.
 6. Open the **Actions** tab, select **Deploy GitHub Pages**, and **Re-run all jobs**.
 
-Footer: v1.3 — developed by ED
+Footer: v2.0 — developed by ED
