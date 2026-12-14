@@ -239,7 +239,7 @@ describe('materials', () => {
 
 describe('footer', () => {
   it('uses the required credit line', () => {
-    expect(FOOTER).toBe('v2.1 — developed by ED')
+    expect(FOOTER).toBe('v2.2 — developed by ED')
   })
 })
 

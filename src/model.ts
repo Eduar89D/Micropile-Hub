@@ -1,8 +1,8 @@
 /** BASEco grout model. Field gallons use the mass balance rounded to 2 decimals (35.79), then the ±10% range. Bag purchasing divides that project total by the unrounded yield so 50 piles is 176.155 bags, not 3.52 × 50. */
 
-export const APP_VERSION = '2.1'
+export const APP_VERSION = '2.2'
 export const FOOTER = `v${APP_VERSION} — developed by ED`
-export const APP_DOCUMENT_TITLE = 'MicroPile Hub 2.1'
+export const APP_DOCUMENT_TITLE = 'MicroPile Hub 2.2'
 export const HEAD_LABEL = 'Head 2.5 in'
 export const CASING_DIAMETER_IN = 3
 

@@ -1,4 +1,5 @@
 import { wordmarkSvg } from './logo'
+import { mountPierLog } from './pier-ui'
 import {
   APP_DOCUMENT_TITLE,
   FOOTER,
@@ -63,6 +64,19 @@ export function mount(root: HTMLElement): void {
   bind()
   applyInputs()
   refresh()
+  const logRoot = document.getElementById('view-log')
+  if (logRoot) mountPierLog(logRoot)
+  byId('tab-calc').addEventListener('click', () => showTab('calc'))
+  byId('tab-log').addEventListener('click', () => showTab('log'))
+}
+
+function showTab(tab: 'calc' | 'log'): void {
+  byId('view-calc').hidden = tab !== 'calc'
+  byId('view-log').hidden = tab !== 'log'
+  byId('tab-calc').setAttribute('aria-pressed', String(tab === 'calc'))
+  byId('tab-log').setAttribute('aria-pressed', String(tab === 'log'))
+  const title = document.querySelector('#screen-title')
+  if (title) title.textContent = tab === 'log' ? 'Pier log' : 'Grout and materials'
 }
 
 function shell(): string {
@@ -70,10 +84,15 @@ function shell(): string {
     <div id="app-main">
       <header class="top">
         ${wordmarkSvg()}
-        <p class="product">MicroPile Hub 2.1</p>
-        <h1>Grout and materials</h1>
+        <p class="product">MicroPile Hub 2.2</p>
+        <h1 id="screen-title">Grout and materials</h1>
         <p class="where">St. George, Utah</p>
       </header>
+      <nav class="mode-nav" aria-label="Sections">
+        <button type="button" class="btn mode-btn" id="tab-calc" aria-pressed="true">Calculator</button>
+        <button type="button" class="btn mode-btn" id="tab-log" aria-pressed="false">Pier Log</button>
+      </nav>
+      <div id="view-calc">
       <p id="live" class="sr-only" aria-live="polite"></p>
       <form id="calc" autocomplete="off">
         <section class="card" id="project">
@@ -198,7 +217,7 @@ function shell(): string {
             <li>High water table</li>
             <li>Loose fill</li>
           </ul>
-          <button type="button" class="btn" id="special-open" disabled>Not available in 2.1</button>
+          <button type="button" class="btn" id="special-open" disabled>Not available in 2.2</button>
         </section>
         </details>
 
@@ -221,6 +240,8 @@ function shell(): string {
           </div>
         </section>
       </form>
+      </div>
+      <div id="view-log" hidden></div>
       <footer class="site-footer">
         <div>${FOOTER}</div>
         <p class="install">On iPhone, open Share and tap Add to Home Screen. After one visit the calculator stays on the phone.</p>
