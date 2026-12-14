@@ -1,12 +1,27 @@
 import { jsPDF } from 'jspdf'
-import { APP_DOCUMENT_TITLE, FOOTER } from './model'
-import { pierTotals, progressLabel, type PierLog, type PierMarker } from './pier-log'
+import {
+  LOG_APP_NAME,
+  LOG_FOOTER,
+  LOG_REPORT_TITLE,
+  formatNoteStamp,
+  photoCaption,
+  pierTotals,
+  progressLabel,
+  type PierLog,
+  type PierMarker,
+} from './pier-log'
 import { shareOrDownload } from './pdf'
 
 const MARGIN = 40
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
 const BOTTOM = 64
+
+export interface LogPhotoImage {
+  dataUrl: string
+  caption: string
+  micropile: number | null
+}
 
 function footer(doc: jsPDF): void {
   const pages = doc.getNumberOfPages()
@@ -18,12 +33,21 @@ function footer(doc: jsPDF): void {
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(9)
     doc.setTextColor(22, 22, 22)
-    doc.text(FOOTER, MARGIN, PAGE_HEIGHT - 32)
+    doc.text(LOG_FOOTER, MARGIN, PAGE_HEIGHT - 32)
     doc.text(`${page} / ${pages}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 32, { align: 'right' })
   }
 }
 
-export function buildPierLogPdf(log: PierLog, options?: { logoDataUrl?: string; mapDataUrl?: string; compress?: boolean }): jsPDF {
+function need(doc: jsPDF, y: number, height: number): number {
+  if (y + height <= PAGE_HEIGHT - BOTTOM) return y
+  doc.addPage()
+  return MARGIN
+}
+
+export function buildPierLogPdf(
+  log: PierLog,
+  options?: { logoDataUrl?: string; mapDataUrl?: string; photos?: LogPhotoImage[]; compress?: boolean },
+): jsPDF {
   const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: options?.compress ?? true })
   let y = MARGIN
   if (options?.logoDataUrl) {
@@ -35,10 +59,10 @@ export function buildPierLogPdf(log: PierLog, options?: { logoDataUrl?: string; 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(14)
   doc.setTextColor(22, 22, 22)
-  doc.text('Pier Log Report', MARGIN, y)
+  doc.text(LOG_REPORT_TITLE, MARGIN, y)
   y += 16
   doc.setFontSize(11)
-  doc.text(APP_DOCUMENT_TITLE, MARGIN, y)
+  doc.text(LOG_APP_NAME, MARGIN, y)
   y += 18
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(11)
@@ -47,13 +71,13 @@ export function buildPierLogPdf(log: PierLog, options?: { logoDataUrl?: string; 
     ['Address', log.address || '—'],
     ['Date', log.date || '—'],
     ['Crew', log.crew || '—'],
-    ['Piers', String(log.pierCount)],
+    ['Micropiles', String(log.pierCount)],
   ]
   for (const [label, value] of info) {
     doc.setFont('helvetica', 'bold')
     doc.text(label, MARGIN, y)
     doc.setFont('helvetica', 'normal')
-    doc.text(value, MARGIN + 70, y)
+    doc.text(value, MARGIN + 88, y)
     y += 14
   }
   y += 6
@@ -61,10 +85,7 @@ export function buildPierLogPdf(log: PierLog, options?: { logoDataUrl?: string; 
     const maxW = PAGE_WIDTH - MARGIN * 2
     const props = doc.getImageProperties(options.mapDataUrl)
     const height = Math.min(220, (props.height / props.width) * maxW)
-    if (y + height > PAGE_HEIGHT - BOTTOM) {
-      doc.addPage()
-      y = MARGIN
-    }
+    y = need(doc, y, height)
     doc.addImage(options.mapDataUrl, 'JPEG', MARGIN, y, maxW, height)
     y += height + 16
   }
@@ -76,35 +97,109 @@ export function buildPierLogPdf(log: PierLog, options?: { logoDataUrl?: string; 
     `Min ${formatFt(totals.min)}`,
     `Max ${formatFt(totals.max)}`,
   ].join('   ')
-  if (y > PAGE_HEIGHT - BOTTOM - 20) {
-    doc.addPage()
-    y = MARGIN
-  }
+  y = need(doc, y, 20)
   doc.setFont('helvetica', 'bold')
+  doc.setFontSize(11)
+  doc.setTextColor(22, 22, 22)
   doc.text(summary, MARGIN, y)
   y += 18
   doc.setFillColor(247, 127, 75)
   doc.rect(MARGIN, y, PAGE_WIDTH - MARGIN * 2, 18, 'F')
   doc.setTextColor(20, 20, 20)
   doc.setFontSize(10)
-  doc.text('Pier #', MARGIN + 6, y + 13)
-  doc.text('Depth ft', MARGIN + 80, y + 13)
-  doc.text('Note', MARGIN + 170, y + 13)
+  doc.text('Micropile #', MARGIN + 6, y + 13)
+  doc.text('Depth ft', MARGIN + 110, y + 13)
+  doc.text('Note', MARGIN + 190, y + 13)
   y += 28
   doc.setFont('helvetica', 'normal')
   doc.setTextColor(22, 22, 22)
   for (const pier of log.piers) {
-    if (y > PAGE_HEIGHT - BOTTOM) {
-      doc.addPage()
-      y = MARGIN
-    }
+    y = need(doc, y, 16)
     doc.text(String(pier.number), MARGIN + 6, y)
-    doc.text(pier.depthFt === null ? '—' : String(pier.depthFt), MARGIN + 80, y)
-    doc.text(pier.note || '—', MARGIN + 170, y, { maxWidth: 340 })
+    doc.text(pier.depthFt === null ? '—' : String(pier.depthFt), MARGIN + 110, y)
+    doc.text(pier.note || '—', MARGIN + 190, y, { maxWidth: 320 })
     y += 16
   }
+  y = drawNotes(doc, y + 8, log)
+  y = drawPhotos(doc, y + 8, options?.photos ?? [])
   footer(doc)
   return doc
+}
+
+function drawNotes(doc: jsPDF, start: number, log: PierLog): number {
+  let y = need(doc, start, 24)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.text('Job notes', MARGIN, y)
+  y += 16
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(10)
+  if (log.notes.length === 0) {
+    doc.text('—', MARGIN, y)
+    return y + 14
+  }
+  for (const note of log.notes) {
+    const lines = doc.splitTextToSize(note.text, PAGE_WIDTH - MARGIN * 2)
+    y = need(doc, y, 14 + lines.length * 12)
+    doc.setFont('helvetica', 'bold')
+    doc.text(formatNoteStamp(note.createdAt), MARGIN, y)
+    y += 12
+    doc.setFont('helvetica', 'normal')
+    doc.text(lines, MARGIN, y)
+    y += lines.length * 12 + 6
+  }
+  return y
+}
+
+function drawPhotos(doc: jsPDF, start: number, photos: LogPhotoImage[]): number {
+  let y = need(doc, start, 24)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.setTextColor(22, 22, 22)
+  doc.text('Job photos', MARGIN, y)
+  y += 14
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(9)
+  if (photos.length === 0) {
+    doc.text('—', MARGIN, y)
+    return y + 14
+  }
+  const gap = 12
+  const colW = (PAGE_WIDTH - MARGIN * 2 - gap) / 2
+  let col = 0
+  let rowTop = y
+  let rowHeight = 0
+  for (const photo of photos) {
+    const caption = photoCaption(photo)
+    const capLines = doc.splitTextToSize(caption, colW)
+    let imgH = 110
+    try {
+      const props = doc.getImageProperties(photo.dataUrl)
+      imgH = Math.min(140, (props.height / props.width) * colW)
+    } catch {
+      imgH = 0
+    }
+    const blockH = imgH + 8 + capLines.length * 11 + 10
+    if (col === 0) rowTop = need(doc, rowTop, blockH)
+    const x = MARGIN + col * (colW + gap)
+    if (imgH > 0) {
+      try {
+        const format = photo.dataUrl.includes('image/png') ? 'PNG' : 'JPEG'
+        doc.addImage(photo.dataUrl, format, x, rowTop, colW, imgH)
+      } catch {
+        imgH = 0
+      }
+    }
+    doc.text(capLines, x, rowTop + imgH + 12)
+    rowHeight = Math.max(rowHeight, blockH)
+    col += 1
+    if (col === 2) {
+      col = 0
+      rowTop += rowHeight
+      rowHeight = 0
+    }
+  }
+  return col === 0 ? rowTop : rowTop + rowHeight
 }
 
 function formatFt(value: number | null): string {
@@ -127,17 +222,17 @@ export async function renderMapWithMarkers(blob: Blob, markers: PierMarker[]): P
     const x = marker.x * width
     const y = marker.y * height
     ctx.beginPath()
-    ctx.arc(x, y, 16, 0, Math.PI * 2)
+    ctx.arc(x, y, 18, 0, Math.PI * 2)
     ctx.fillStyle = '#F77F4B'
     ctx.fill()
     ctx.lineWidth = 3
     ctx.strokeStyle = '#141414'
     ctx.stroke()
     ctx.fillStyle = '#141414'
-    ctx.font = 'bold 14px sans-serif'
+    ctx.font = 'bold 13px sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(`P${marker.pier}`, x, y + 1)
+    ctx.fillText(`M${marker.pier}`, x, y + 1)
   }
   return canvas.toDataURL('image/jpeg', 0.85)
 }

@@ -1,8 +1,9 @@
-# MicroPile Hub 2.2
+# MicroPile Hub 2.3
 
-Field calculator for [BASEco](https://github.com/Eduar89D/Micropile-Hub) (St. George, Utah). It runs in the browser, including iPhone Safari, with no server. Projects stay on the phone.
+Field calculator for [BASEco](https://github.com/Eduar89D/Micropile-Hub) (St. George, Utah). It runs in the browser, including iPhone Safari, with no server. Projects stay on the phone. Supervision uses the calculator. Crews record installed micropiles in the separate Micropile Log app.
 
-Live site: https://eduar89d.github.io/Micropile-Hub/
+- Calculator: https://eduar89d.github.io/Micropile-Hub/
+- Micropile Log: https://eduar89d.github.io/Micropile-Hub/micropile-log/
 
 ## Use
 
@@ -34,4 +35,4 @@ Pushes to `main` run `.github/workflows/pages.yml` (test, build, GitHub Pages). 
 5. Skip the suggested workflow templates. `pages.yml` is already the publisher.
 6. Open the **Actions** tab, select **Deploy GitHub Pages**, and **Re-run all jobs**.
 
-Footer: v2.2 — developed by ED
+Calculator footer: v2.3 — developed by ED. Micropile Log footer: v1.0 — developed by ED.

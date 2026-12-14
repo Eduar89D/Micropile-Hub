@@ -10,6 +10,20 @@ export interface PierMarker {
   y: number
 }
 
+export interface JobNote {
+  id: string
+  text: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface JobPhoto {
+  id: string
+  caption: string
+  micropile: number | null
+  createdAt: string
+}
+
 export interface PierLog {
   id: string
   jobName: string
@@ -19,8 +33,16 @@ export interface PierLog {
   pierCount: number
   piers: PierEntry[]
   markers: PierMarker[]
+  notes: JobNote[]
+  photos: JobPhoto[]
   updatedAt: string
 }
+
+export const LOG_APP_NAME = 'BASEco Micropile Log'
+export const LOG_SHORT_NAME = 'Micropile Log'
+export const LOG_VERSION = '1.0'
+export const LOG_FOOTER = `v${LOG_VERSION} — developed by ED`
+export const LOG_REPORT_TITLE = 'Micropile Log Report'
 
 export interface PierTotals {
   installed: number
@@ -90,8 +112,8 @@ export function resizePiers(
   const lost = dropped.some(hasRecord)
   const last = existing.length
   const warning = lost
-    ? `This removes Pier ${n + 1} through ${last}, including recorded depths or notes.`
-    : `This removes Pier ${n + 1} through ${last}.`
+    ? `This removes Micropile ${n + 1} through ${last}, including recorded depths or notes.`
+    : `This removes Micropile ${n + 1} through ${last}.`
   return {
     piers: existing.slice(0, n).map((pier, index) => ({ ...pier, number: index + 1 })),
     warning,
@@ -99,11 +121,151 @@ export function resizePiers(
 }
 
 export function pierCsv(piers: PierEntry[]): string {
-  const rows = ['Pier,Depth ft,Note']
+  const rows = ['Micropile,Depth ft,Note']
   for (const pier of piers) {
     const depth = pier.depthFt === null ? '' : String(pier.depthFt)
     const note = `"${pier.note.replaceAll('"', '""')}"`
     rows.push(`${pier.number},${depth},${note}`)
   }
   return rows.join('\n')
+}
+
+export function addJobNote(notes: JobNote[], text: string, id: string, now: Date): JobNote[] {
+  const trimmed = text.trim()
+  if (!trimmed) return notes
+  const stamp = now.toISOString()
+  return [...notes, { id, text: trimmed, createdAt: stamp, updatedAt: stamp }]
+}
+
+export function updateJobNote(notes: JobNote[], id: string, text: string, now: Date): JobNote[] {
+  const trimmed = text.trim()
+  if (!trimmed) return notes
+  const stamp = now.toISOString()
+  return notes.map((note) => (note.id === id ? { ...note, text: trimmed, updatedAt: stamp } : note))
+}
+
+export function deleteJobNote(notes: JobNote[], id: string): JobNote[] {
+  return notes.filter((note) => note.id !== id)
+}
+
+export function formatNoteStamp(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }).format(date)
+}
+
+export function addJobPhoto(photos: JobPhoto[], photo: JobPhoto): JobPhoto[] {
+  return [...photos, photo]
+}
+
+export function updateJobPhoto(
+  photos: JobPhoto[],
+  id: string,
+  patch: { caption?: string; micropile?: number | null },
+): JobPhoto[] {
+  return photos.map((photo) => {
+    if (photo.id !== id) return photo
+    const next = { ...photo }
+    if (patch.caption !== undefined) next.caption = patch.caption
+    if (patch.micropile !== undefined) next.micropile = patch.micropile
+    return next
+  })
+}
+
+export function deleteJobPhoto(photos: JobPhoto[], id: string): JobPhoto[] {
+  return photos.filter((photo) => photo.id !== id)
+}
+
+export function photosAfterResize(photos: JobPhoto[], nextCount: number): JobPhoto[] {
+  return photos.map((photo) =>
+    photo.micropile !== null && photo.micropile > nextCount ? { ...photo, micropile: null } : photo,
+  )
+}
+
+export function photoCaption(photo: Pick<JobPhoto, 'caption' | 'micropile'>): string {
+  const caption = photo.caption.trim()
+  const link = photo.micropile === null ? '' : `Micropile ${photo.micropile}`
+  if (caption && link) return `${caption} · ${link}`
+  return caption || link || 'Photo'
+}
+
+export function normalizeLog(value: unknown): PierLog | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<PierLog>
+  if (typeof raw.id !== 'string' || raw.id.trim() === '') return null
+  const piers = Array.isArray(raw.piers)
+    ? raw.piers.flatMap((item, index) => {
+        const pier = normalizePier(item, index)
+        return pier ? [pier] : []
+      })
+    : []
+  const pierCount = Math.max(
+    1,
+    typeof raw.pierCount === 'number' && Number.isFinite(raw.pierCount) ? Math.floor(raw.pierCount) : piers.length || 1,
+  )
+  const filled = piers.length > 0 ? piers : createPiers(pierCount)
+  return {
+    id: raw.id,
+    jobName: typeof raw.jobName === 'string' ? raw.jobName : '',
+    address: typeof raw.address === 'string' ? raw.address : '',
+    date: typeof raw.date === 'string' ? raw.date : '',
+    crew: typeof raw.crew === 'string' ? raw.crew : '',
+    pierCount: Math.max(pierCount, filled.length),
+    piers: filled,
+    markers: Array.isArray(raw.markers) ? raw.markers.flatMap((item) => {
+      const marker = normalizeMarker(item)
+      return marker ? [marker] : []
+    }) : [],
+    notes: Array.isArray(raw.notes) ? raw.notes.flatMap((item) => {
+      const note = normalizeNote(item)
+      return note ? [note] : []
+    }) : [],
+    photos: Array.isArray(raw.photos) ? raw.photos.flatMap((item) => {
+      const photo = normalizePhoto(item)
+      return photo ? [photo] : []
+    }) : [],
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString(),
+  }
+}
+
+function normalizePier(value: unknown, index: number): PierEntry | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<PierEntry>
+  const number = typeof raw.number === 'number' && Number.isFinite(raw.number) ? raw.number : index + 1
+  const depthFt = typeof raw.depthFt === 'number' && Number.isFinite(raw.depthFt) ? raw.depthFt : null
+  return { number, depthFt, note: typeof raw.note === 'string' ? raw.note : '' }
+}
+
+function normalizeMarker(value: unknown): PierMarker | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<PierMarker>
+  if (typeof raw.pier !== 'number' || typeof raw.x !== 'number' || typeof raw.y !== 'number') return null
+  if (!Number.isFinite(raw.pier) || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null
+  return { pier: raw.pier, x: raw.x, y: raw.y }
+}
+
+function normalizeNote(value: unknown): JobNote | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<JobNote>
+  if (typeof raw.id !== 'string' || typeof raw.text !== 'string') return null
+  const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : ''
+  return {
+    id: raw.id,
+    text: raw.text,
+    createdAt,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : createdAt,
+  }
+}
+
+function normalizePhoto(value: unknown): JobPhoto | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<JobPhoto>
+  if (typeof raw.id !== 'string') return null
+  const micropile = typeof raw.micropile === 'number' && Number.isFinite(raw.micropile) ? raw.micropile : null
+  return {
+    id: raw.id,
+    caption: typeof raw.caption === 'string' ? raw.caption : '',
+    micropile,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+  }
 }

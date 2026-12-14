@@ -1,29 +1,46 @@
 import { wordmarkSvg } from './logo'
-import { APP_DOCUMENT_TITLE, FOOTER } from './model'
-import { buildPierLogPdf, renderMapWithMarkers, sharePierPdf } from './pier-pdf'
+import { buildPierLogPdf, renderMapWithMarkers, sharePierPdf, type LogPhotoImage } from './pier-pdf'
 import {
+  LOG_APP_NAME,
+  LOG_FOOTER,
+  LOG_REPORT_TITLE,
+  addJobNote,
+  deleteJobNote,
+  deleteJobPhoto,
+  formatNoteStamp,
   isPierDone,
+  photoCaption,
+  photosAfterResize,
   pierCsv,
   pierTotals,
   progressLabel,
   resizePiers,
+  updateJobNote,
+  updateJobPhoto,
+  type JobPhoto,
   type PierLog,
   type PierMarker,
 } from './pier-log'
 import {
+  copyLogPhotos,
   copyMap,
+  deleteLogPhotos,
   deleteLogRecord,
   deleteMap,
+  deletePhotoBlob,
   loadLogs,
   loadMap,
+  loadPhoto,
   newLog,
   saveMap,
+  savePhoto,
   upsertLog,
 } from './pier-store'
 
 let log: PierLog = newLog(crypto.randomUUID())
 let mapUrl: string | null = null
 let saveTimer = 0
+const photoUrls = new Map<string, string>()
 
 export function mountPierLog(root: HTMLElement): void {
   const existing = loadLogs()[0]
@@ -31,66 +48,113 @@ export function mountPierLog(root: HTMLElement): void {
   root.innerHTML = view()
   bind(root)
   void refreshMap()
-  render()
+  void refreshPhotoUrls().then(() => render())
 }
 
 function view(): string {
   return `
-    <section class="card" id="pier-job">
-      <h2>Job</h2>
-      <label class="field" for="pier-job-name">Job name
-        <input id="pier-job-name" type="text" autocomplete="off" />
-      </label>
-      <label class="field" for="pier-address">Address
-        <input id="pier-address" type="text" autocomplete="off" />
-      </label>
-      <div class="grid-2">
-        <label class="field" for="pier-date">Date
-          <input id="pier-date" type="date" />
+    <div id="app-main">
+      <header class="top">
+        ${wordmarkSvg()}
+        <p class="product">${LOG_APP_NAME}</p>
+        <h1>Micropile log</h1>
+        <p class="where">St. George, Utah</p>
+      </header>
+      <section class="card" id="pier-job">
+        <h2>Job</h2>
+        <label class="field" for="pier-job-name">Job name
+          <input id="pier-job-name" type="text" autocomplete="off" />
         </label>
-        <label class="field" for="pier-crew">Crew / foreman
-          <input id="pier-crew" type="text" autocomplete="off" />
+        <label class="field" for="pier-address">Address
+          <input id="pier-address" type="text" autocomplete="off" />
         </label>
+        <div class="grid-2">
+          <label class="field" for="pier-date">Date
+            <input id="pier-date" type="date" />
+          </label>
+          <label class="field" for="pier-crew">Crew / foreman
+            <input id="pier-crew" type="text" autocomplete="off" />
+          </label>
+        </div>
+        <label class="field" for="pier-count">Number of micropiles
+          <input id="pier-count" type="number" inputmode="numeric" min="1" step="1" />
+        </label>
+        <p class="total-ft" id="pier-progress"></p>
+        <p class="banner banner-warn" id="pier-warning" hidden></p>
+      </section>
+      <section class="card" id="pier-list">
+        <h2>Micropiles</h2>
+        <div id="pier-rows"></div>
+      </section>
+      <section class="card" id="pier-map">
+        <h2>Site map</h2>
+        <label class="btn" for="map-file">Add site photo</label>
+        <input id="map-file" type="file" accept="image/*" hidden />
+        <p class="note">Use the camera or photo library. Tap the picture to place M1, M2, and the rest. Drag a marker to move it.</p>
+        <div class="map-stage" id="map-stage" hidden>
+          <img id="map-img" alt="Site map" />
+          <div id="map-markers"></div>
+        </div>
+      </section>
+      <section class="card" id="job-notes">
+        <h2>Job notes</h2>
+        <label class="field" for="note-draft">Note
+          <textarea id="note-draft" rows="3" placeholder="What the crew should remember"></textarea>
+        </label>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="note-add">Add note</button>
+        </div>
+        <div id="note-list"></div>
+      </section>
+      <section class="card" id="job-photos">
+        <h2>Job photos</h2>
+        <label class="btn" for="photo-file">Add photos</label>
+        <input id="photo-file" type="file" accept="image/*" multiple hidden />
+        <p class="note">Camera or photo library. Add a caption and, if you want, the micropile it belongs to.</p>
+        <div id="photo-grid" class="photo-grid"></div>
+      </section>
+      <section class="card" id="pier-saved">
+        <h2>Saved logs</h2>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="pier-new">New log</button>
+          <button type="button" class="btn" id="pier-pdf">${LOG_REPORT_TITLE}</button>
+          <button type="button" class="btn" id="pier-csv">Export CSV</button>
+        </div>
+        <div id="pier-log-list"></div>
+      </section>
+      <footer class="site-footer">
+        <div>${LOG_FOOTER}</div>
+        <p class="install">On iPhone, open Share and tap Add to Home Screen. After one visit the log stays on the phone.</p>
+      </footer>
+    </div>
+    <div id="photo-viewer" class="photo-viewer" hidden>
+      <button type="button" class="btn" id="photo-viewer-close">Close</button>
+      <img id="photo-viewer-img" alt="Job photo" />
+    </div>
+    <div id="pdf-preview" hidden>
+      <div class="preview-bar no-print">
+        <button type="button" class="btn" id="close-preview">Back</button>
+        <button type="button" class="btn" id="preview-download">Download PDF</button>
+        <button type="button" class="btn btn-primary" id="do-print">Print / Save as PDF</button>
       </div>
-      <label class="field" for="pier-count">Number of piers
-        <input id="pier-count" type="number" inputmode="numeric" min="1" step="1" />
-      </label>
-      <p class="total-ft" id="pier-progress"></p>
-      <p class="banner banner-warn" id="pier-warning" hidden></p>
-    </section>
-    <section class="card" id="pier-list">
-      <h2>Piers</h2>
-      <div id="pier-rows"></div>
-    </section>
-    <section class="card" id="pier-map">
-      <h2>Site map</h2>
-      <label class="btn" for="map-file">Add site photo</label>
-      <input id="map-file" type="file" accept="image/*" hidden />
-      <p class="note">Use the camera or photo library. Tap the picture to place P1, P2, and the rest. Drag a marker to move it.</p>
-      <div class="map-stage" id="map-stage" hidden>
-        <img id="map-img" alt="Site map" />
-        <div id="map-markers"></div>
-      </div>
-    </section>
-    <section class="card" id="pier-saved">
-      <h2>Saved logs</h2>
-      <div class="actions">
-        <button type="button" class="btn btn-primary" id="pier-new">New log</button>
-        <button type="button" class="btn" id="pier-pdf">Pier Log Report</button>
-        <button type="button" class="btn" id="pier-csv">Export CSV</button>
-      </div>
-      <div id="pier-log-list"></div>
-    </section>
+      <article class="sheet" id="sheet"></article>
+    </div>
   `
 }
 
 function bind(root: HTMLElement): void {
   root.addEventListener('input', (event) => {
     const target = event.target
-    if (!(target instanceof HTMLInputElement)) return
-    if (target.id === 'pier-count') return
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return
+    if (target.id === 'pier-count' || target.id === 'note-draft') return
     readHeader()
-    if (target.classList.contains('pier-depth') || target.classList.contains('pier-note')) readRow(target)
+    if (
+      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+      (target.classList.contains('pier-depth') || target.classList.contains('pier-note'))
+    ) {
+      readRow(target)
+    }
+    if (target.classList.contains('photo-caption') || target.classList.contains('photo-link')) readPhoto(target)
     renderProgress()
     scheduleSave()
   })
@@ -101,12 +165,26 @@ function bind(root: HTMLElement): void {
     if (file) void onPhoto(file)
     if (input) input.value = ''
   })
+  root.querySelector('#photo-file')?.addEventListener('change', () => {
+    const input = root.querySelector<HTMLInputElement>('#photo-file')
+    const files = input?.files
+    if (files && files.length > 0) void onJobPhotos(files)
+    if (input) input.value = ''
+  })
   root.querySelector('#map-stage')?.addEventListener('click', (event) => onMapClick(event))
   root.querySelector('#pier-new')?.addEventListener('click', () => void onNew())
   root.querySelector('#pier-pdf')?.addEventListener('click', () => void onPdf())
   root.querySelector('#pier-csv')?.addEventListener('click', () => onCsv())
+  root.querySelector('#note-add')?.addEventListener('click', () => onAddNote())
+  root.querySelector('#photo-viewer-close')?.addEventListener('click', () => {
+    document.getElementById('photo-viewer')?.setAttribute('hidden', '')
+  })
+  root.querySelector('#close-preview')?.addEventListener('click', () => closePreview())
+  root.querySelector('#do-print')?.addEventListener('click', () => window.print())
+  root.querySelector('#preview-download')?.addEventListener('click', () => void onPdf())
   root.querySelector('#pier-rows')?.addEventListener('click', (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>('.pier-row')
+    if ((event.target as HTMLElement).closest('input')) return
     row?.querySelector<HTMLInputElement>('.pier-depth')?.focus()
   })
   root.querySelector('#pier-rows')?.addEventListener('keydown', (event) => {
@@ -118,6 +196,8 @@ function bind(root: HTMLElement): void {
     const next = row?.nextElementSibling?.querySelector<HTMLInputElement>('.pier-depth')
     next?.focus()
   })
+  root.querySelector('#note-list')?.addEventListener('click', (event) => onNoteClick(event))
+  root.querySelector('#photo-grid')?.addEventListener('click', (event) => void onPhotoClick(event))
 }
 
 function readHeader(): void {
@@ -131,7 +211,7 @@ function value(id: string): string {
   return (document.getElementById(id) as HTMLInputElement | null)?.value ?? ''
 }
 
-function readRow(input: HTMLInputElement): void {
+function readRow(input: HTMLInputElement | HTMLTextAreaElement): void {
   const row = input.closest<HTMLElement>('.pier-row')
   const number = Number(row?.dataset.pier)
   const pier = log.piers.find((item) => item.number === number)
@@ -148,6 +228,19 @@ function readRow(input: HTMLInputElement): void {
   if (status) status.textContent = isPierDone(pier) ? 'Done' : 'Open'
 }
 
+function readPhoto(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
+  const card = input.closest<HTMLElement>('.photo-card')
+  const id = card?.dataset.photo
+  if (!id) return
+  const caption = card.querySelector<HTMLInputElement>('.photo-caption')?.value ?? ''
+  const link = card.querySelector<HTMLSelectElement>('.photo-link')?.value ?? ''
+  const micropile = link === '' ? null : Number(link)
+  log.photos = updateJobPhoto(log.photos, id, {
+    caption,
+    micropile: micropile !== null && Number.isFinite(micropile) ? micropile : null,
+  })
+}
+
 function onCountChange(): void {
   const input = document.getElementById('pier-count') as HTMLInputElement
   const next = Math.max(1, Math.floor(Number(input.value) || 1))
@@ -159,9 +252,11 @@ function onCountChange(): void {
   log.pierCount = next
   log.piers = resized.piers
   log.markers = log.markers.filter((marker) => marker.pier <= next)
+  log.photos = photosAfterResize(log.photos, next)
   renderRows()
   renderMarkers()
   renderProgress()
+  renderPhotoGrid()
   scheduleSave()
 }
 
@@ -169,6 +264,23 @@ async function onPhoto(file: File): Promise<void> {
   const blob = await compressImage(file)
   await saveMap(log.id, blob)
   await refreshMap()
+  scheduleSave()
+}
+
+async function onJobPhotos(files: FileList): Promise<void> {
+  for (const file of files) {
+    const blob = await compressImage(file)
+    const photo: JobPhoto = {
+      id: crypto.randomUUID(),
+      caption: '',
+      micropile: null,
+      createdAt: new Date().toISOString(),
+    }
+    await savePhoto(log.id, photo.id, blob)
+    photoUrls.set(photo.id, URL.createObjectURL(blob))
+    log.photos = [...log.photos, photo]
+  }
+  renderPhotoGrid()
   scheduleSave()
 }
 
@@ -204,6 +316,15 @@ async function refreshMap(): Promise<void> {
   renderMarkers()
 }
 
+async function refreshPhotoUrls(): Promise<void> {
+  for (const url of photoUrls.values()) URL.revokeObjectURL(url)
+  photoUrls.clear()
+  for (const photo of log.photos) {
+    const blob = await loadPhoto(log.id, photo.id)
+    if (blob) photoUrls.set(photo.id, URL.createObjectURL(blob))
+  }
+}
+
 function onMapClick(event: Event): void {
   const target = event.target as HTMLElement
   if (target.closest('.pier-marker')) return
@@ -231,7 +352,7 @@ function renderMarkers(): void {
     node.style.top = `${marker.y * 100}%`
     node.dataset.pier = String(marker.pier)
     const label = document.createElement('span')
-    label.textContent = `P${marker.pier}`
+    label.textContent = `M${marker.pier}`
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.className = 'marker-remove'
@@ -285,6 +406,8 @@ function render(): void {
   renderProgress()
   renderLogList()
   renderMarkers()
+  renderNotes()
+  renderPhotoGrid()
 }
 
 function setValue(id: string, valueText: string): void {
@@ -302,15 +425,15 @@ function renderRows(): void {
     row.dataset.pier = String(pier.number)
     const name = document.createElement('div')
     name.className = 'pier-name'
-    name.textContent = `Pier ${pier.number}`
+    name.textContent = `Micropile ${pier.number}`
     const depth = document.createElement('input')
     depth.className = 'pier-depth'
     depth.type = 'number'
     depth.inputMode = 'decimal'
     depth.min = '0'
     depth.step = '0.1'
-    depth.placeholder = 'ft'
-    depth.setAttribute('aria-label', `Pier ${pier.number} depth in feet`)
+    depth.placeholder = 'Depth ft'
+    depth.setAttribute('aria-label', `Micropile ${pier.number} depth in feet`)
     if (pier.depthFt !== null) depth.value = String(pier.depthFt)
     const status = document.createElement('div')
     status.className = 'pier-status'
@@ -320,7 +443,7 @@ function renderRows(): void {
     note.type = 'text'
     note.placeholder = 'Note'
     note.value = pier.note
-    note.setAttribute('aria-label', `Pier ${pier.number} note`)
+    note.setAttribute('aria-label', `Micropile ${pier.number} note`)
     row.append(name, depth, status, note)
     host.append(row)
   }
@@ -341,6 +464,151 @@ function format1(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
 }
 
+function renderNotes(): void {
+  const host = document.getElementById('note-list')
+  if (!host) return
+  host.replaceChildren()
+  for (const note of log.notes) {
+    const row = document.createElement('article')
+    row.className = 'note-item'
+    row.dataset.note = note.id
+    const stamp = document.createElement('p')
+    stamp.className = 'note-stamp'
+    const edited = note.updatedAt !== note.createdAt ? ` · edited ${formatNoteStamp(note.updatedAt)}` : ''
+    stamp.textContent = `${formatNoteStamp(note.createdAt)}${edited}`
+    const body = document.createElement('p')
+    body.className = 'note-text'
+    body.textContent = note.text
+    const actions = document.createElement('div')
+    actions.className = 'actions'
+    actions.append(textButton('Edit', 'note-edit'), textButton('Delete', 'note-delete', 'btn-danger'))
+    row.append(stamp, body, actions)
+    host.append(row)
+  }
+}
+
+function onAddNote(): void {
+  const draft = document.getElementById('note-draft') as HTMLTextAreaElement | null
+  if (!draft) return
+  const next = addJobNote(log.notes, draft.value, crypto.randomUUID(), new Date())
+  if (next === log.notes) return
+  log.notes = next
+  draft.value = ''
+  renderNotes()
+  scheduleSave()
+}
+
+function onNoteClick(event: Event): void {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const row = target.closest<HTMLElement>('.note-item')
+  const id = row?.dataset.note
+  if (!row || !id) return
+  if (target.classList.contains('note-delete')) {
+    log.notes = deleteJobNote(log.notes, id)
+    renderNotes()
+    scheduleSave()
+    return
+  }
+  if (target.classList.contains('note-edit')) beginNoteEdit(row, id)
+  if (target.classList.contains('note-save')) saveNoteEdit(row, id)
+  if (target.classList.contains('note-cancel')) renderNotes()
+}
+
+function beginNoteEdit(row: HTMLElement, id: string): void {
+  const note = log.notes.find((item) => item.id === id)
+  if (!note) return
+  const body = row.querySelector('.note-text')
+  const actions = row.querySelector('.actions')
+  if (!body || !actions) return
+  const area = document.createElement('textarea')
+  area.className = 'note-editor'
+  area.value = note.text
+  body.replaceWith(area)
+  actions.replaceChildren(textButton('Save', 'note-save', 'btn-primary'), textButton('Cancel', 'note-cancel'))
+  area.focus()
+}
+
+function saveNoteEdit(row: HTMLElement, id: string): void {
+  const area = row.querySelector<HTMLTextAreaElement>('.note-editor')
+  if (!area) return
+  log.notes = updateJobNote(log.notes, id, area.value, new Date())
+  renderNotes()
+  scheduleSave()
+}
+
+function renderPhotoGrid(): void {
+  const host = document.getElementById('photo-grid')
+  if (!host) return
+  host.replaceChildren()
+  for (const photo of log.photos) {
+    const card = document.createElement('article')
+    card.className = 'photo-card'
+    card.dataset.photo = photo.id
+    const thumb = document.createElement('button')
+    thumb.type = 'button'
+    thumb.className = 'photo-thumb'
+    thumb.setAttribute('aria-label', photoCaption(photo))
+    const img = document.createElement('img')
+    img.alt = ''
+    const url = photoUrls.get(photo.id)
+    if (url) img.src = url
+    thumb.append(img)
+    const caption = document.createElement('input')
+    caption.className = 'photo-caption'
+    caption.type = 'text'
+    caption.placeholder = 'Caption'
+    caption.value = photo.caption
+    caption.setAttribute('aria-label', 'Photo caption')
+    const link = document.createElement('select')
+    link.className = 'photo-link'
+    link.setAttribute('aria-label', 'Micropile for this photo')
+    const none = document.createElement('option')
+    none.value = ''
+    none.textContent = 'None'
+    link.append(none)
+    for (const pier of log.piers) {
+      const option = document.createElement('option')
+      option.value = String(pier.number)
+      option.textContent = `Micropile ${pier.number}`
+      link.append(option)
+    }
+    link.value = photo.micropile === null ? '' : String(photo.micropile)
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'btn btn-danger photo-delete'
+    remove.textContent = 'Delete'
+    card.append(thumb, caption, link, remove)
+    host.append(card)
+  }
+}
+
+async function onPhotoClick(event: Event): Promise<void> {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const card = target.closest<HTMLElement>('.photo-card')
+  const id = card?.dataset.photo
+  if (!id) return
+  if (target.closest('.photo-delete')) {
+    log.photos = deleteJobPhoto(log.photos, id)
+    const url = photoUrls.get(id)
+    if (url) URL.revokeObjectURL(url)
+    photoUrls.delete(id)
+    await deletePhotoBlob(log.id, id)
+    renderPhotoGrid()
+    scheduleSave()
+    return
+  }
+  if (target.closest('.photo-thumb')) {
+    const url = photoUrls.get(id)
+    const viewer = document.getElementById('photo-viewer')
+    const img = document.getElementById('photo-viewer-img') as HTMLImageElement | null
+    if (!url || !viewer || !img) return
+    img.src = url
+    viewer.hidden = false
+  }
+}
+
 function renderLogList(): void {
   const host = document.getElementById('pier-log-list')
   if (!host) return
@@ -355,21 +623,21 @@ function renderLogList(): void {
     const actions = document.createElement('div')
     actions.className = 'actions'
     actions.append(
-      textButton('Open', () => void openLog(item.id)),
-      textButton('Duplicate', () => void duplicateLog(item.id)),
-      textButton('Delete', () => void removeLog(item.id), 'btn-danger'),
+      textButton('Open', '', '', () => void openLog(item.id)),
+      textButton('Duplicate', '', '', () => void duplicateLog(item.id)),
+      textButton('Delete', '', 'btn-danger', () => void removeLog(item.id)),
     )
     row.append(title, meta, actions)
     host.append(row)
   }
 }
 
-function textButton(label: string, onClick: () => void, className = ''): HTMLButtonElement {
+function textButton(label: string, className = '', extra = '', onClick?: () => void): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = `btn ${className}`.trim()
+  button.className = `btn ${className} ${extra}`.trim()
   button.textContent = label
-  button.addEventListener('click', onClick)
+  if (onClick) button.addEventListener('click', onClick)
   return button
 }
 
@@ -394,6 +662,7 @@ async function openLog(id: string): Promise<void> {
   if (!found) return
   log = structuredClone(found)
   await refreshMap()
+  await refreshPhotoUrls()
   render()
 }
 
@@ -408,9 +677,11 @@ async function duplicateLog(id: string): Promise<void> {
     updatedAt: new Date().toISOString(),
   }
   await copyMap(id, copyId)
+  await copyLogPhotos(id, copyId, found.photos.map((photo) => photo.id))
   upsertLog(copy)
   log = copy
   await refreshMap()
+  await refreshPhotoUrls()
   render()
 }
 
@@ -420,9 +691,11 @@ async function removeLog(id: string): Promise<void> {
   if (!confirm(`Delete ${found.jobName || 'this log'}?`)) return
   deleteLogRecord(id)
   await deleteMap(id)
+  await deleteLogPhotos(id)
   if (log.id === id) {
     log = newLog(crypto.randomUUID())
     await refreshMap()
+    await refreshPhotoUrls()
   }
   render()
 }
@@ -431,6 +704,7 @@ async function onNew(): Promise<void> {
   upsertLog(log)
   log = newLog(crypto.randomUUID())
   await refreshMap()
+  await refreshPhotoUrls()
   render()
 }
 
@@ -439,7 +713,7 @@ function onCsv(): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${fileSlug(log.jobName)}-piers.csv`
+  link.download = `${fileSlug(log.jobName)}-micropiles.csv`
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
@@ -449,35 +723,64 @@ async function onPdf(): Promise<void> {
   const logo = await loadLogo()
   const mapBlob = await loadMap(log.id)
   const mapDataUrl = mapBlob ? await renderMapWithMarkers(mapBlob, log.markers) : undefined
-  fillPreview(mapDataUrl)
-  const doc = buildPierLogPdf(log, { logoDataUrl: logo, mapDataUrl })
+  const photos = await photoImages()
+  fillPreview(mapDataUrl, photos)
+  const doc = buildPierLogPdf(log, { logoDataUrl: logo, mapDataUrl, photos })
   document.getElementById('pdf-preview')?.removeAttribute('hidden')
   document.body.classList.add('pdf-open')
   window.scrollTo({ top: 0 })
-  await sharePierPdf(doc, `${fileSlug(log.jobName)}-pier-log.pdf`)
+  await sharePierPdf(doc, `${fileSlug(log.jobName)}-micropile-log.pdf`)
 }
 
-function fillPreview(mapDataUrl: string | undefined): void {
+function closePreview(): void {
+  document.getElementById('pdf-preview')?.setAttribute('hidden', '')
+  document.body.classList.remove('pdf-open')
+}
+
+async function photoImages(): Promise<LogPhotoImage[]> {
+  const images: LogPhotoImage[] = []
+  for (const photo of log.photos) {
+    const blob = await loadPhoto(log.id, photo.id)
+    if (!blob) continue
+    images.push({
+      dataUrl: await blobToDataUrl(blob),
+      caption: photo.caption,
+      micropile: photo.micropile,
+    })
+  }
+  return images
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+function fillPreview(mapDataUrl: string | undefined, photos: LogPhotoImage[]): void {
   const sheet = document.getElementById('sheet')
   if (!sheet) return
   const totals = pierTotals(log.piers)
   sheet.replaceChildren()
   sheet.insertAdjacentHTML('afterbegin', wordmarkSvg())
-  sheet.append(para('doc-kicker', 'Pier Log Report'))
-  sheet.append(para('sheet-meta', APP_DOCUMENT_TITLE))
+  sheet.append(para('doc-kicker', LOG_REPORT_TITLE))
+  sheet.append(para('sheet-meta', LOG_APP_NAME))
   sheet.append(heading(log.jobName || 'Untitled job'))
   sheet.append(para('sheet-meta', [log.address, log.date, log.crew].filter(Boolean).join(' · ') || log.date))
   if (mapDataUrl) {
     const img = document.createElement('img')
     img.src = mapDataUrl
-    img.alt = 'Site map with pier markers'
+    img.alt = 'Site map with micropile markers'
     img.className = 'sheet-map'
     sheet.append(img)
   }
   const table = document.createElement('table')
   table.className = 'pier-table'
   const head = document.createElement('tr')
-  for (const label of ['Pier #', 'Depth ft', 'Note']) {
+  for (const label of ['Micropile #', 'Depth ft', 'Note']) {
     const th = document.createElement('th')
     th.textContent = label
     head.append(th)
@@ -500,7 +803,31 @@ function fillPreview(mapDataUrl: string | undefined): void {
       `${progressLabel(totals)} · ${format1(totals.totalFt)} ft · avg ${avg} · min ${totals.min ?? '—'} · max ${totals.max ?? '—'}`,
     ),
   )
-  sheet.append(para('sheet-foot', FOOTER))
+  sheet.append(heading('Job notes'))
+  if (log.notes.length === 0) sheet.append(para('sheet-meta', '—'))
+  for (const note of log.notes) {
+    const edited = note.updatedAt !== note.createdAt ? ` · edited ${formatNoteStamp(note.updatedAt)}` : ''
+    sheet.append(para('note-stamp', `${formatNoteStamp(note.createdAt)}${edited}`))
+    sheet.append(para('note-text', note.text))
+  }
+  sheet.append(heading('Job photos'))
+  if (photos.length === 0) sheet.append(para('sheet-meta', '—'))
+  else {
+    const grid = document.createElement('div')
+    grid.className = 'sheet-photos'
+    for (const photo of photos) {
+      const figure = document.createElement('figure')
+      const img = document.createElement('img')
+      img.src = photo.dataUrl
+      img.alt = photoCaption(photo)
+      const cap = document.createElement('figcaption')
+      cap.textContent = photoCaption(photo)
+      figure.append(img, cap)
+      grid.append(figure)
+    }
+    sheet.append(grid)
+  }
+  sheet.append(para('sheet-foot', LOG_FOOTER))
 }
 
 function para(className: string, text: string): HTMLParagraphElement {
@@ -520,12 +847,7 @@ async function loadLogo(): Promise<string | undefined> {
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}logo.png`)
     const blob = await response.blob()
-    return await new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(blob)
-    })
+    return await blobToDataUrl(blob)
   } catch {
     return undefined
   }
@@ -533,5 +855,5 @@ async function loadLogo(): Promise<string | undefined> {
 
 function fileSlug(name: string): string {
   const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return slug || 'pier-log'
+  return slug || 'micropile-log'
 }

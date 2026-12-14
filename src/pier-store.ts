@@ -1,8 +1,9 @@
-import { createPiers, type PierLog } from './pier-log'
+import { createPiers, normalizeLog, type PierLog } from './pier-log'
 
 const KEY = 'baseco.micropileHub.pierLogs.v1'
 const DB_NAME = 'baseco-pier-logs'
-const STORE = 'maps'
+const MAPS = 'maps'
+const PHOTOS = 'photos'
 
 export function todayISO(): string {
   const date = new Date()
@@ -22,6 +23,8 @@ export function newLog(id: string, pierCount = 1): PierLog {
     pierCount: count,
     piers: createPiers(count),
     markers: [],
+    notes: [],
+    photos: [],
     updatedAt: new Date().toISOString(),
   }
 }
@@ -43,7 +46,10 @@ export function loadLogs(): PierLog[] {
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
-    return parsed.filter((item): item is PierLog => typeof item === 'object' && item !== null && typeof (item as PierLog).id === 'string')
+    return parsed.flatMap((item) => {
+      const log = normalizeLog(item)
+      return log ? [log] : []
+    })
   } catch {
     return []
   }
@@ -69,23 +75,34 @@ export function deleteLogRecord(id: string): PierLog[] {
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
+    const request = indexedDB.open(DB_NAME, 2)
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE)
+      const db = request.result
+      if (!db.objectStoreNames.contains(MAPS)) db.createObjectStore(MAPS)
+      if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS)
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
 }
 
-async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function withStore<T>(
+  storeName: string,
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   const db = await openDb()
   try {
-    const tx = db.transaction(STORE, mode)
+    const tx = db.transaction(storeName, mode)
     const result = await new Promise<T>((resolve, reject) => {
-      const request = run(tx.objectStore(STORE))
+      const request = run(tx.objectStore(storeName))
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
     })
     return result
   } finally {
@@ -93,19 +110,68 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
   }
 }
 
+function photoKey(logId: string, photoId: string): string {
+  return `${logId}/${photoId}`
+}
+
 export function saveMap(id: string, blob: Blob): Promise<void> {
-  return withStore('readwrite', (store) => store.put(blob, id)).then(() => undefined)
+  return withStore(MAPS, 'readwrite', (store) => store.put(blob, id)).then(() => undefined)
 }
 
 export function loadMap(id: string): Promise<Blob | null> {
-  return withStore<Blob | undefined>('readonly', (store) => store.get(id)).then((value) => value ?? null)
+  return withStore<Blob | undefined>(MAPS, 'readonly', (store) => store.get(id)).then((value) => value ?? null)
 }
 
 export function deleteMap(id: string): Promise<void> {
-  return withStore('readwrite', (store) => store.delete(id)).then(() => undefined)
+  return withStore(MAPS, 'readwrite', (store) => store.delete(id)).then(() => undefined)
 }
 
 export async function copyMap(fromId: string, toId: string): Promise<void> {
   const blob = await loadMap(fromId)
   if (blob) await saveMap(toId, blob)
+}
+
+export function savePhoto(logId: string, photoId: string, blob: Blob): Promise<void> {
+  return withStore(PHOTOS, 'readwrite', (store) => store.put(blob, photoKey(logId, photoId))).then(() => undefined)
+}
+
+export function loadPhoto(logId: string, photoId: string): Promise<Blob | null> {
+  return withStore<Blob | undefined>(PHOTOS, 'readonly', (store) => store.get(photoKey(logId, photoId))).then(
+    (value) => value ?? null,
+  )
+}
+
+export function deletePhotoBlob(logId: string, photoId: string): Promise<void> {
+  return withStore(PHOTOS, 'readwrite', (store) => store.delete(photoKey(logId, photoId))).then(() => undefined)
+}
+
+export async function deleteLogPhotos(logId: string): Promise<void> {
+  const db = await openDb()
+  try {
+    const tx = db.transaction(PHOTOS, 'readwrite')
+    const store = tx.objectStore(PHOTOS)
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = store.getAllKeys()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const prefix = `${logId}/`
+    for (const key of keys) {
+      if (typeof key === 'string' && key.startsWith(prefix)) store.delete(key)
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+export async function copyLogPhotos(fromId: string, toId: string, photoIds: string[]): Promise<void> {
+  for (const photoId of photoIds) {
+    const blob = await loadPhoto(fromId, photoId)
+    if (blob) await savePhoto(toId, photoId, blob)
+  }
 }

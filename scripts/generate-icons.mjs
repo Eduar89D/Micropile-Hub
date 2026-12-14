@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 
@@ -66,3 +66,36 @@ await sharp(Buffer.from(splashSvg), { density: 72 })
 console.log('splash.png')
 
 await sharp(icon, { density: 192 }).resize(512, 512).flatten({ background: '#FFFFFF' }).png().toFile('/tmp/icon-512-preview.png')
+
+const logIconSvg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#FFFFFF"/>
+  <svg x="28" y="136" width="200" height="240" viewBox="0 0 118 142">
+    <rect width="118" height="142" fill="#FFFFFF"/>
+    ${inner}
+  </svg>
+  <g transform="translate(236,96)">
+    <rect x="46" y="0" width="78" height="36" rx="8" fill="#F77F4B" stroke="#141414" stroke-width="8"/>
+    <rect x="8" y="22" width="154" height="210" rx="16" fill="#FFFFFF" stroke="#141414" stroke-width="10"/>
+    <rect x="28" y="64" width="114" height="12" rx="4" fill="#141414"/>
+    <rect x="28" y="92" width="114" height="12" rx="4" fill="#141414"/>
+    <rect x="28" y="120" width="78" height="12" rx="4" fill="#F77F4B"/>
+    <circle cx="122" cy="184" r="28" fill="#F77F4B" stroke="#141414" stroke-width="8"/>
+    <path d="M108 196 V172 L122 184 L136 172 V196" fill="none" stroke="#141414" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>`
+
+const logOut = path.join(root, 'micropile-log/public/icons')
+await mkdir(logOut, { recursive: true })
+const logIcon = Buffer.from(logIconSvg)
+for (const [name, size] of files) {
+  await sharp(logIcon, { density: 192 })
+    .resize(size, size)
+    .flatten({ background: '#FFFFFF' })
+    .png()
+    .toFile(path.join(logOut, name))
+  console.log('log', name, size)
+}
+await copyFile(path.join(root, 'public/logo.png'), path.join(root, 'micropile-log/public/logo.png'))
+console.log('log logo.png')
+await sharp(logIcon, { density: 192 }).resize(512, 512).flatten({ background: '#FFFFFF' }).png().toFile('/tmp/log-icon-512.png')
