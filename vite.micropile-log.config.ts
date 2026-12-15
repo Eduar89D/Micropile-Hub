@@ -38,7 +38,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: 'index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
-        cacheId: 'micropile-log-v10',
+        cacheId: 'micropile-log-v11',
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

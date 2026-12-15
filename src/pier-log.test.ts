@@ -8,9 +8,12 @@ import {
   deleteJobPhoto,
   formatNoteStamp,
   isPierDone,
+  micropileBlocks,
+  micropileTable,
   normalizeLog,
   photoCaption,
   photosAfterResize,
+  pierCsv,
   pierTotals,
   progressLabel,
   resizePiers,
@@ -28,7 +31,14 @@ describe('pier list', () => {
   it('builds Pier 1 through N', () => {
     const piers = createPiers(36)
     expect(piers).toHaveLength(36)
-    expect(piers[0]).toEqual({ number: 1, depthFt: null, note: '' })
+    expect(piers[0]).toEqual({
+      number: 1,
+      specifications: '',
+      mudDensity: '',
+      hammeringDepthFt: null,
+      depthFt: null,
+      note: '',
+    })
     expect(piers[35]?.number).toBe(36)
     expect(piers.every((pier) => !isPierDone(pier))).toBe(true)
   })
@@ -41,7 +51,14 @@ describe('pier list', () => {
     expect(piers).toHaveLength(4)
     expect(piers[0]?.depthFt).toBe(12)
     expect(piers[1]).toMatchObject({ depthFt: 18, note: 'wet' })
-    expect(piers[2]).toEqual({ number: 3, depthFt: null, note: '' })
+    expect(piers[2]).toMatchObject({
+      number: 3,
+      specifications: '',
+      mudDensity: '',
+      hammeringDepthFt: null,
+      depthFt: null,
+      note: '',
+    })
     expect(piers[3]?.number).toBe(4)
   })
 
@@ -157,7 +174,16 @@ describe('job photo metadata', () => {
     expect(log?.jobName).toBe('River Road')
     expect(log?.notes).toEqual([])
     expect(log?.photos).toEqual([])
-    expect(log?.piers[0]).toMatchObject({ depthFt: 18, note: 'gravel' })
+    expect(log?.piers[0]).toMatchObject({
+      depthFt: 18,
+      note: 'gravel',
+      specifications: '',
+      mudDensity: '',
+      hammeringDepthFt: null,
+    })
+    expect(log?.startDate).toBe('2026-12-14')
+    expect(log?.endDate).toBe('')
+    expect(log?.barType).toBe('T40')
     expect(log?.markers).toEqual([{ pier: 1, x: 0.25, y: 0.5 }])
   })
 
@@ -195,6 +221,87 @@ describe('job photo metadata', () => {
     expect(raw).toContain('Water at 12 ft')
     expect(raw).toContain('North face')
     expect(raw).toContain('Micropile 1')
-    expect(raw).toContain('v1.0')
+    expect(raw).toContain('Final Depth')
+    expect(raw).toContain('T40')
+    expect(raw).toContain('Start Date')
+    expect(raw).toContain('v1.1')
+  })
+})
+
+describe('drilling fields', () => {
+  it('groups micropiles into blocks of 10 and repeats the job bar type', () => {
+    const piers = createPiers(12)
+    piers[0] = {
+      number: 1,
+      specifications: '2.5 in',
+      mudDensity: '70',
+      hammeringDepthFt: 6,
+      depthFt: 18,
+      note: '',
+    }
+    piers[10]!.depthFt = 22
+    const blocks = micropileBlocks(piers)
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]?.map((pier) => pier.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(blocks[1]?.map((pier) => pier.number)).toEqual([11, 12])
+    const first = micropileTable(blocks[0]!, 'T40')
+    expect(first.headers[0]).toBe('MP 1')
+    expect(first.headers[9]).toBe('MP 10')
+    expect(first.rows.map((row) => row.label)).toEqual([
+      'Specifications',
+      'Bar Type',
+      'Mud Density',
+      'Hammering Depth',
+      'Final Depth',
+    ])
+    expect(first.rows[1]?.cells.every((cell) => cell === 'T40')).toBe(true)
+    expect(first.rows[0]?.cells[0]).toBe('2.5 in')
+    expect(first.rows[2]?.cells[0]).toBe('70')
+    expect(first.rows[3]?.cells[0]).toBe('6')
+    expect(first.rows[4]?.cells[0]).toBe('18')
+    expect(first.rows[4]?.cells[1]).toBe('—')
+    const second = micropileTable(blocks[1]!, 'T40')
+    expect(second.headers).toEqual(['MP 11', 'MP 12'])
+    expect(second.rows[4]?.cells[0]).toBe('22')
+  })
+
+  it('writes the new columns to CSV and repeats the bar type', () => {
+    const piers = createPiers(1)
+    piers[0] = {
+      number: 1,
+      specifications: '2.5 in',
+      mudDensity: '70',
+      hammeringDepthFt: 6,
+      depthFt: 18,
+      note: 'gravel',
+    }
+    const csv = pierCsv(piers, 'T40')
+    expect(csv.split('\n')[0]).toBe(
+      'Micropile,Specifications,Bar Type,Mud Density,Hammering Depth ft,Final Depth ft,Note',
+    )
+    expect(csv).toContain('1,"2.5 in","T40","70",6,18,"gravel"')
+  })
+
+  it('keeps a saved final depth when an older log has no drilling fields', () => {
+    const log = normalizeLog({
+      id: 'old',
+      jobName: 'River',
+      date: '2026-12-01',
+      pierCount: 1,
+      piers: [{ number: 1, depthFt: 30, note: '' }],
+    })
+    expect(log?.barType).toBe('T40')
+    expect(log?.startDate).toBe('2026-12-01')
+    expect(log?.endDate).toBe('')
+    expect(log?.piers[0]).toMatchObject({
+      depthFt: 30,
+      specifications: '',
+      mudDensity: '',
+      hammeringDepthFt: null,
+    })
+    const table = micropileTable(log?.piers ?? [], log?.barType ?? '')
+    expect(table.rows.find((row) => row.label === 'Final Depth')?.cells).toEqual(['30'])
+    expect(table.rows.find((row) => row.label === 'Bar Type')?.cells).toEqual(['T40'])
+    expect(table.rows.find((row) => row.label === 'Hammering Depth')?.cells).toEqual(['—'])
   })
 })

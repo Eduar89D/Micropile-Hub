@@ -1,4 +1,4 @@
-import { createPiers, normalizeLog, type PierLog } from './pier-log'
+import { createPiers, DEFAULT_BAR_TYPE, normalizeLog, type PierLog } from './pier-log'
 
 const KEY = 'baseco.micropileHub.pierLogs.v1'
 const DB_NAME = 'baseco-pier-logs'
@@ -19,6 +19,9 @@ export function newLog(id: string, pierCount = 1): PierLog {
     jobName: '',
     address: '',
     date: todayISO(),
+    startDate: todayISO(),
+    endDate: '',
+    barType: DEFAULT_BAR_TYPE,
     crew: '',
     pierCount: count,
     piers: createPiers(count),

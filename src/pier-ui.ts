@@ -9,6 +9,8 @@ import {
   deleteJobPhoto,
   formatNoteStamp,
   isPierDone,
+  micropileBlocks,
+  micropileTable,
   photoCaption,
   photosAfterResize,
   pierCsv,
@@ -69,13 +71,19 @@ function view(): string {
           <input id="pier-address" type="text" autocomplete="off" />
         </label>
         <div class="grid-2">
-          <label class="field" for="pier-date">Date
-            <input id="pier-date" type="date" />
+          <label class="field" for="pier-start">Start date
+            <input id="pier-start" type="date" />
           </label>
-          <label class="field" for="pier-crew">Crew / foreman
-            <input id="pier-crew" type="text" autocomplete="off" />
+          <label class="field" for="pier-end">End date
+            <input id="pier-end" type="date" />
           </label>
         </div>
+        <label class="field" for="pier-bar-type">Bar type
+          <input id="pier-bar-type" type="text" autocomplete="off" />
+        </label>
+        <label class="field" for="pier-crew">Crew / foreman
+          <input id="pier-crew" type="text" autocomplete="off" />
+        </label>
         <label class="field" for="pier-count">Number of micropiles
           <input id="pier-count" type="number" inputmode="numeric" min="1" step="1" />
         </label>
@@ -148,12 +156,7 @@ function bind(root: HTMLElement): void {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return
     if (target.id === 'pier-count' || target.id === 'note-draft') return
     readHeader()
-    if (
-      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-      (target.classList.contains('pier-depth') || target.classList.contains('pier-note'))
-    ) {
-      readRow(target)
-    }
+    if (target instanceof HTMLInputElement && target.closest('.mp-card')) readRow(target)
     if (target.classList.contains('photo-caption') || target.classList.contains('photo-link')) readPhoto(target)
     renderProgress()
     scheduleSave()
@@ -183,17 +186,17 @@ function bind(root: HTMLElement): void {
   root.querySelector('#do-print')?.addEventListener('click', () => window.print())
   root.querySelector('#preview-download')?.addEventListener('click', () => void onPdf())
   root.querySelector('#pier-rows')?.addEventListener('click', (event) => {
-    const row = (event.target as HTMLElement).closest<HTMLElement>('.pier-row')
+    const row = (event.target as HTMLElement).closest<HTMLElement>('.mp-card')
     if ((event.target as HTMLElement).closest('input')) return
-    row?.querySelector<HTMLInputElement>('.pier-depth')?.focus()
+    row?.querySelector<HTMLInputElement>('.mp-final')?.focus()
   })
   root.querySelector('#pier-rows')?.addEventListener('keydown', (event) => {
     if (!(event instanceof KeyboardEvent) || event.key !== 'Enter') return
     const input = event.target
-    if (!(input instanceof HTMLInputElement) || !input.classList.contains('pier-depth')) return
+    if (!(input instanceof HTMLInputElement) || !input.closest('.mp-card')) return
     event.preventDefault()
-    const row = input.closest<HTMLElement>('.pier-row')
-    const next = row?.nextElementSibling?.querySelector<HTMLInputElement>('.pier-depth')
+    const inputs = [...root.querySelectorAll<HTMLInputElement>('#pier-rows input')]
+    const next = inputs[inputs.indexOf(input) + 1]
     next?.focus()
   })
   root.querySelector('#note-list')?.addEventListener('click', (event) => onNoteClick(event))
@@ -203,7 +206,10 @@ function bind(root: HTMLElement): void {
 function readHeader(): void {
   log.jobName = value('pier-job-name')
   log.address = value('pier-address')
-  log.date = value('pier-date')
+  log.startDate = value('pier-start')
+  log.endDate = value('pier-end')
+  log.date = log.startDate
+  log.barType = value('pier-bar-type')
   log.crew = value('pier-crew')
 }
 
@@ -211,19 +217,22 @@ function value(id: string): string {
   return (document.getElementById(id) as HTMLInputElement | null)?.value ?? ''
 }
 
-function readRow(input: HTMLInputElement | HTMLTextAreaElement): void {
-  const row = input.closest<HTMLElement>('.pier-row')
+function readFeet(raw: string, previous: number | null): number | null {
+  if (raw.trim() === '') return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : previous
+}
+
+function readRow(input: HTMLInputElement): void {
+  const row = input.closest<HTMLElement>('.mp-card')
   const number = Number(row?.dataset.pier)
   const pier = log.piers.find((item) => item.number === number)
   if (!pier || !row) return
-  const depth = row.querySelector<HTMLInputElement>('.pier-depth')?.value.trim() ?? ''
-  const note = row.querySelector<HTMLInputElement>('.pier-note')?.value ?? ''
-  pier.note = note
-  if (depth === '') pier.depthFt = null
-  else {
-    const parsed = Number(depth)
-    pier.depthFt = Number.isFinite(parsed) && parsed >= 0 ? parsed : pier.depthFt
-  }
+  pier.specifications = row.querySelector<HTMLInputElement>('.mp-spec')?.value ?? ''
+  pier.mudDensity = row.querySelector<HTMLInputElement>('.mp-mud')?.value ?? ''
+  pier.hammeringDepthFt = readFeet(row.querySelector<HTMLInputElement>('.mp-hammer')?.value ?? '', pier.hammeringDepthFt)
+  pier.depthFt = readFeet(row.querySelector<HTMLInputElement>('.mp-final')?.value ?? '', pier.depthFt)
+  pier.note = row.querySelector<HTMLInputElement>('.mp-note')?.value ?? ''
   const status = row.querySelector('.pier-status')
   if (status) status.textContent = isPierDone(pier) ? 'Done' : 'Open'
 }
@@ -399,7 +408,9 @@ function clamp01(value: number): number {
 function render(): void {
   setValue('pier-job-name', log.jobName)
   setValue('pier-address', log.address)
-  setValue('pier-date', log.date)
+  setValue('pier-start', log.startDate)
+  setValue('pier-end', log.endDate)
+  setValue('pier-bar-type', log.barType)
   setValue('pier-crew', log.crew)
   setValue('pier-count', String(log.pierCount))
   renderRows()
@@ -420,33 +431,68 @@ function renderRows(): void {
   if (!host) return
   host.replaceChildren()
   for (const pier of log.piers) {
-    const row = document.createElement('div')
-    row.className = 'pier-row'
+    const row = document.createElement('article')
+    row.className = 'mp-card'
     row.dataset.pier = String(pier.number)
+    const head = document.createElement('div')
+    head.className = 'mp-card-head'
     const name = document.createElement('div')
     name.className = 'pier-name'
     name.textContent = `Micropile ${pier.number}`
-    const depth = document.createElement('input')
-    depth.className = 'pier-depth'
-    depth.type = 'number'
-    depth.inputMode = 'decimal'
-    depth.min = '0'
-    depth.step = '0.1'
-    depth.placeholder = 'Depth ft'
-    depth.setAttribute('aria-label', `Micropile ${pier.number} depth in feet`)
-    if (pier.depthFt !== null) depth.value = String(pier.depthFt)
     const status = document.createElement('div')
     status.className = 'pier-status'
     status.textContent = isPierDone(pier) ? 'Done' : 'Open'
-    const note = document.createElement('input')
-    note.className = 'pier-note'
-    note.type = 'text'
-    note.placeholder = 'Note'
-    note.value = pier.note
-    note.setAttribute('aria-label', `Micropile ${pier.number} note`)
-    row.append(name, depth, status, note)
+    head.append(name, status)
+    row.append(
+      head,
+      cardField(pier.number, 'specifications', 'Specifications', 'mp-spec', 'text', pier.specifications),
+      cardField(pier.number, 'mud density', 'Mud density', 'mp-mud', 'text', pier.mudDensity),
+      cardField(
+        pier.number,
+        'hammering depth in feet',
+        'Hammering depth (ft)',
+        'mp-hammer',
+        'number',
+        pier.hammeringDepthFt === null ? '' : String(pier.hammeringDepthFt),
+      ),
+      cardField(
+        pier.number,
+        'final depth in feet',
+        'Final depth (ft)',
+        'mp-final',
+        'number',
+        pier.depthFt === null ? '' : String(pier.depthFt),
+      ),
+      cardField(pier.number, 'note', 'Note', 'mp-note', 'text', pier.note),
+    )
     host.append(row)
   }
+}
+
+function cardField(
+  number: number,
+  name: string,
+  label: string,
+  className: string,
+  type: 'text' | 'number',
+  valueText: string,
+): HTMLLabelElement {
+  const field = document.createElement('label')
+  field.className = 'field'
+  field.textContent = label
+  const input = document.createElement('input')
+  input.className = className
+  input.type = type
+  input.value = valueText
+  input.autocomplete = 'off'
+  input.setAttribute('aria-label', `Micropile ${number} ${name}`)
+  if (type === 'number') {
+    input.inputMode = 'decimal'
+    input.min = '0'
+    input.step = '0.1'
+  }
+  field.append(input)
+  return field
 }
 
 function renderProgress(): void {
@@ -619,7 +665,7 @@ function renderLogList(): void {
     const title = document.createElement('strong')
     title.textContent = item.jobName || 'Untitled job'
     const meta = document.createElement('div')
-    meta.textContent = `${item.date} · ${progressLabel(pierTotals(item.piers))}`
+    meta.textContent = `${item.startDate || item.date} · ${progressLabel(pierTotals(item.piers))}`
     const actions = document.createElement('div')
     actions.className = 'actions'
     actions.append(
@@ -709,7 +755,7 @@ async function onNew(): Promise<void> {
 }
 
 function onCsv(): void {
-  const blob = new Blob([pierCsv(log.piers)], { type: 'text/csv' })
+  const blob = new Blob([pierCsv(log.piers, log.barType)], { type: 'text/csv' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -769,7 +815,13 @@ function fillPreview(mapDataUrl: string | undefined, photos: LogPhotoImage[]): v
   sheet.append(para('doc-kicker', LOG_REPORT_TITLE))
   sheet.append(para('sheet-meta', LOG_APP_NAME))
   sheet.append(heading(log.jobName || 'Untitled job'))
-  sheet.append(para('sheet-meta', [log.address, log.date, log.crew].filter(Boolean).join(' · ') || log.date))
+  const headerBits = [
+    log.address,
+    log.startDate ? `Start date ${log.startDate}` : '',
+    log.endDate ? `End date ${log.endDate}` : 'End date —',
+    log.crew,
+  ].filter(Boolean)
+  sheet.append(para('sheet-meta', headerBits.join(' · ')))
   if (mapDataUrl) {
     const img = document.createElement('img')
     img.src = mapDataUrl
@@ -777,25 +829,35 @@ function fillPreview(mapDataUrl: string | undefined, photos: LogPhotoImage[]): v
     img.className = 'sheet-map'
     sheet.append(img)
   }
-  const table = document.createElement('table')
-  table.className = 'pier-table'
-  const head = document.createElement('tr')
-  for (const label of ['Micropile #', 'Depth ft', 'Note']) {
-    const th = document.createElement('th')
-    th.textContent = label
-    head.append(th)
-  }
-  table.append(head)
-  for (const pier of log.piers) {
-    const tr = document.createElement('tr')
-    for (const cell of [String(pier.number), pier.depthFt === null ? '—' : String(pier.depthFt), pier.note || '—']) {
-      const td = document.createElement('td')
-      td.textContent = cell
-      tr.append(td)
+  const blocks = document.createElement('div')
+  blocks.className = 'mp-blocks'
+  for (const block of micropileBlocks(log.piers)) {
+    const formed = micropileTable(block, log.barType)
+    const table = document.createElement('table')
+    table.className = 'mp-block'
+    const head = document.createElement('tr')
+    head.append(document.createElement('th'))
+    for (const label of formed.headers) {
+      const th = document.createElement('th')
+      th.textContent = label
+      head.append(th)
     }
-    table.append(tr)
+    table.append(head)
+    for (const row of formed.rows) {
+      const tr = document.createElement('tr')
+      const labelCell = document.createElement('th')
+      labelCell.textContent = row.label
+      tr.append(labelCell)
+      for (const cell of row.cells) {
+        const td = document.createElement('td')
+        td.textContent = cell
+        tr.append(td)
+      }
+      table.append(tr)
+    }
+    blocks.append(table)
   }
-  sheet.append(table)
+  sheet.append(blocks)
   const avg = totals.average === null ? '—' : format1(totals.average)
   sheet.append(
     para(

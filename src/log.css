@@ -1,7 +1,12 @@
+#pier-job .grid-2 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
 input[type='date'],
 textarea {
   min-height: 52px;
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   padding: 10px 12px;
   border: 2px solid var(--line);
@@ -11,6 +16,48 @@ textarea {
 }
 
 textarea { min-height: 96px; }
+
+.mp-card {
+  padding: 14px 0 8px;
+  border-bottom: 2px solid var(--line);
+}
+
+.mp-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 48px;
+  margin-bottom: 4px;
+}
+
+.mp-card .pier-name { font-size: 1.15rem; }
+
+.mp-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.mp-block {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mp-block th,
+.mp-block td {
+  border: 1px solid #141414;
+  padding: 4px 3px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.mp-block th:first-child {
+  text-align: left;
+  font-weight: 800;
+  white-space: nowrap;
+}
 
 .pier-row {
   display: grid;

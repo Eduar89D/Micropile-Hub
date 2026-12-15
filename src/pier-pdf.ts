@@ -4,6 +4,8 @@ import {
   LOG_FOOTER,
   LOG_REPORT_TITLE,
   formatNoteStamp,
+  micropileBlocks,
+  micropileTable,
   photoCaption,
   pierTotals,
   progressLabel,
@@ -12,10 +14,10 @@ import {
 } from './pier-log'
 import { shareOrDownload } from './pdf'
 
-const MARGIN = 40
-const PAGE_WIDTH = 612
-const PAGE_HEIGHT = 792
-const BOTTOM = 64
+const MARGIN = 36
+const PAGE_WIDTH = 792
+const PAGE_HEIGHT = 612
+const BOTTOM = 52
 
 export interface LogPhotoImage {
   dataUrl: string
@@ -48,7 +50,7 @@ export function buildPierLogPdf(
   log: PierLog,
   options?: { logoDataUrl?: string; mapDataUrl?: string; photos?: LogPhotoImage[]; compress?: boolean },
 ): jsPDF {
-  const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: options?.compress ?? true })
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter', compress: options?.compress ?? true })
   let y = MARGIN
   if (options?.logoDataUrl) {
     const logoWidth = 220
@@ -68,11 +70,12 @@ export function buildPierLogPdf(
   doc.setFontSize(11)
   const info = [
     ['Job', log.jobName || 'Untitled job'],
-    ['Address', log.address || '—'],
-    ['Date', log.date || '—'],
-    ['Crew', log.crew || '—'],
+    ['Start Date', log.startDate || '—'],
+    ['End Date', log.endDate || '—'],
     ['Micropiles', String(log.pierCount)],
   ]
+  if (log.address.trim()) info.splice(1, 0, ['Address', log.address])
+  if (log.crew.trim()) info.push(['Crew', log.crew])
   for (const [label, value] of info) {
     doc.setFont('helvetica', 'bold')
     doc.text(label, MARGIN, y)
@@ -103,27 +106,49 @@ export function buildPierLogPdf(
   doc.setTextColor(22, 22, 22)
   doc.text(summary, MARGIN, y)
   y += 18
-  doc.setFillColor(247, 127, 75)
-  doc.rect(MARGIN, y, PAGE_WIDTH - MARGIN * 2, 18, 'F')
-  doc.setTextColor(20, 20, 20)
-  doc.setFontSize(10)
-  doc.text('Micropile #', MARGIN + 6, y + 13)
-  doc.text('Depth ft', MARGIN + 110, y + 13)
-  doc.text('Note', MARGIN + 190, y + 13)
-  y += 28
-  doc.setFont('helvetica', 'normal')
-  doc.setTextColor(22, 22, 22)
-  for (const pier of log.piers) {
-    y = need(doc, y, 16)
-    doc.text(String(pier.number), MARGIN + 6, y)
-    doc.text(pier.depthFt === null ? '—' : String(pier.depthFt), MARGIN + 110, y)
-    doc.text(pier.note || '—', MARGIN + 190, y, { maxWidth: 320 })
-    y += 16
-  }
+  y = drawMpBlocks(doc, y, log)
   y = drawNotes(doc, y + 8, log)
   y = drawPhotos(doc, y + 8, options?.photos ?? [])
   footer(doc)
   return doc
+}
+
+function drawMpBlocks(doc: jsPDF, start: number, log: PierLog): number {
+  let y = start
+  const labelW = 108
+  const tableW = PAGE_WIDTH - MARGIN * 2
+  const rowH = 16
+  for (const block of micropileBlocks(log.piers)) {
+    const table = micropileTable(block, log.barType)
+    const colW = (tableW - labelW) / Math.max(1, block.length)
+    const height = (table.rows.length + 1) * rowH
+    y = need(doc, y, height)
+    doc.setDrawColor(20, 20, 20)
+    doc.setLineWidth(0.7)
+    doc.setTextColor(20, 20, 20)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.rect(MARGIN, y, labelW, rowH)
+    table.headers.forEach((header, index) => {
+      const x = MARGIN + labelW + index * colW
+      doc.rect(x, y, colW, rowH)
+      doc.text(header, x + colW / 2, y + 11, { align: 'center', maxWidth: colW - 4 })
+    })
+    table.rows.forEach((row, rowIndex) => {
+      const rowY = y + (rowIndex + 1) * rowH
+      doc.setFont('helvetica', 'bold')
+      doc.rect(MARGIN, rowY, labelW, rowH)
+      doc.text(row.label, MARGIN + 4, rowY + 11)
+      row.cells.forEach((cell, index) => {
+        const x = MARGIN + labelW + index * colW
+        doc.rect(x, rowY, colW, rowH)
+        doc.setFont('helvetica', 'normal')
+        doc.text(cell, x + colW / 2, rowY + 11, { align: 'center', maxWidth: colW - 4 })
+      })
+    })
+    y += height + 14
+  }
+  return y
 }
 
 function drawNotes(doc: jsPDF, start: number, log: PierLog): number {
